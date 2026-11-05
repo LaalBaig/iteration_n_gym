@@ -1,4 +1,5 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -29,7 +30,12 @@ class NotificationService {
         ?.requestNotificationsPermission();
   }
 
-  Future<void> showRestCompleteNotification() async {
+  static const _restCompleteId = 0;
+
+  /// Schedules the rest-complete alert with the OS so it still fires while
+  /// the app is suspended (screen off / backgrounded), when Dart timers stop.
+  /// Re-scheduling replaces any pending alert, since the id is fixed.
+  Future<void> scheduleRestComplete(DateTime at) async {
     const androidDetails = AndroidNotificationDetails(
       'rest_timer',
       'Rest Timer',
@@ -56,11 +62,17 @@ class NotificationService {
       android: androidDetails,
       iOS: iosDetails,
     );
-    await _plugin.show(
-      id: 0,
+    await _plugin.zonedSchedule(
+      id: _restCompleteId,
+      // UTC is built into the timezone package, so no tz database load is
+      // needed — only the absolute instant matters here.
+      scheduledDate: tz.TZDateTime.from(at, tz.UTC),
       title: 'Rest over',
       body: 'Time for your next set.',
       notificationDetails: details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
   }
+
+  Future<void> cancelRestComplete() => _plugin.cancel(id: _restCompleteId);
 }

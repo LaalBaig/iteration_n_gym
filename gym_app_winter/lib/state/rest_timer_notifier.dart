@@ -10,52 +10,78 @@ class RestTimerNotifier extends ChangeNotifier {
   factory RestTimerNotifier() => _instance;
   RestTimerNotifier._internal();
 
-  int _totalTime = 90;
-  int _remainingTime = 90;
+  static const int _defaultDuration = 90;
+
+  int _totalTime = _defaultDuration;
   bool _isRunning = false;
   Timer? _timer;
 
+  // The countdown is anchored to a wall-clock deadline rather than decremented
+  // per tick, because iOS suspends Dart timers while the screen is off.
+  DateTime? _endAt;
+  int _lastNotifiedRemaining = -1;
+
   int get totalTime => _totalTime;
-  int get remainingTime => _remainingTime;
+  int get remainingTime {
+    if (!_isRunning || _endAt == null) return 0;
+    final ms = _endAt!.difference(DateTime.now()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms / 1000).ceil();
+  }
   bool get isRunning => _isRunning;
 
   void start() {
-    _totalTime = 90;
-    _remainingTime = 90;
+    _totalTime = _defaultDuration;
+    _setDeadline(DateTime.now().add(Duration(seconds: _totalTime)));
     _isRunning = true;
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), _tick);
+    // Sub-second polling so the display flips close to each second boundary
+    // even after adjust() shifts the deadline off the tick phase.
+    _timer = Timer.periodic(const Duration(milliseconds: 250), _tick);
     notifyListeners();
   }
 
   void _tick(Timer timer) {
-    if (_remainingTime > 0) {
-      _remainingTime--;
-      notifyListeners();
-    }
-    
-    if (_remainingTime == 0) {
+    final remaining = remainingTime;
+    if (remaining <= 0) {
       _finish();
+    } else if (remaining != _lastNotifiedRemaining) {
+      _lastNotifiedRemaining = remaining;
+      notifyListeners();
     }
   }
 
   void adjust(int seconds) {
     if (!_isRunning) return;
-    _remainingTime = max(5, _remainingTime + seconds);
+    final remaining = max(5, remainingTime + seconds);
+    _setDeadline(DateTime.now().add(Duration(seconds: remaining)));
     notifyListeners();
   }
 
+  void _setDeadline(DateTime endAt) {
+    _endAt = endAt;
+    _lastNotifiedRemaining = -1;
+    NotificationService().scheduleRestComplete(endAt).catchError((e) {
+      debugPrint('Scheduling rest notification failed: $e');
+    });
+  }
+
   void _finish() async {
+    // If the deadline passed while the app was suspended, the scheduled OS
+    // notification has already alerted the user; firing haptics and a toast
+    // on resume would just be stale noise.
+    final overdue = _endAt != null &&
+        DateTime.now().difference(_endAt!) > const Duration(seconds: 2);
     _isRunning = false;
+    _endAt = null;
     _timer?.cancel();
     notifyListeners();
+    if (overdue) return;
 
     // Double haptic feedback pattern
     HapticFeedback.vibrate();
     await Future.delayed(const Duration(milliseconds: 150));
     HapticFeedback.vibrate();
 
-    NotificationService().showRestCompleteNotification();
     SystemSound.play(SystemSoundType.alert);
 
     // Show 1-second toast
@@ -85,9 +111,12 @@ class RestTimerNotifier extends ChangeNotifier {
 
   void cancel() {
     _timer?.cancel();
-    _remainingTime = 90;
-    _totalTime = 90;
+    _totalTime = _defaultDuration;
+    _endAt = null;
     _isRunning = false;
+    NotificationService().cancelRestComplete().catchError((e) {
+      debugPrint('Cancelling rest notification failed: $e');
+    });
     notifyListeners();
   }
 

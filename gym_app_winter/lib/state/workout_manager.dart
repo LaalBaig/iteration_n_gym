@@ -16,7 +16,6 @@ class WorkoutManager extends ChangeNotifier {
   bool _isActive = false;
   bool _isMinimized = false;
   DateTime? _startTime;
-  int _elapsedSeconds = 0;
   String _currentExerciseName = "No exercise";
   int _setsCount = 0;
   Timer? _timer;
@@ -39,7 +38,12 @@ class WorkoutManager extends ChangeNotifier {
   bool get isActive => _isActive;
   bool get isMinimized => _isMinimized;
   DateTime? get startTime => _startTime;
-  int get elapsedSeconds => _elapsedSeconds;
+  // Derived from the wall clock rather than counted per tick: iOS suspends
+  // Dart timers while the app is backgrounded, so a counter would under-count.
+  int get elapsedSeconds {
+    if (!_isActive || _startTime == null) return 0;
+    return DateTime.now().difference(_startTime!).inSeconds;
+  }
   String get currentExerciseName => _currentExerciseName;
   int get setsCount => _setsCount;
   List<Exercise> get activeExercises => _activeExercises;
@@ -130,9 +134,10 @@ class WorkoutManager extends ChangeNotifier {
   }
 
   String get formattedDuration {
-    if (_elapsedSeconds < 60) return "${_elapsedSeconds}s";
-    final minutes = _elapsedSeconds ~/ 60;
-    final seconds = _elapsedSeconds % 60;
+    final elapsed = elapsedSeconds;
+    if (elapsed < 60) return "${elapsed}s";
+    final minutes = elapsed ~/ 60;
+    final seconds = elapsed % 60;
     return "${minutes}m ${seconds}s";
   }
 
@@ -141,7 +146,6 @@ class WorkoutManager extends ChangeNotifier {
     _isActive = true;
     _isMinimized = false;
     _startTime = DateTime.now();
-    _elapsedSeconds = 0;
     _currentExerciseName = "No exercise";
     _setsCount = 0;
     _workoutLogs.clear();
@@ -155,8 +159,8 @@ class WorkoutManager extends ChangeNotifier {
     });
 
     _timer?.cancel();
+    // Ticks only to repaint the duration display.
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _elapsedSeconds++;
       notifyListeners();
     });
     notifyListeners();
