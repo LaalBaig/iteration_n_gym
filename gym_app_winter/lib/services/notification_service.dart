@@ -38,10 +38,19 @@ class NotificationService {
       priority: Priority.high,
       playSound: true,
     );
+    // The present* flags only govern foreground presentation. In-app, the
+    // rest timer already gives haptics, a snackbar and a system sound, so
+    // the notification stays silent and off-screen there. Setting
+    // presentSound to false would also mute it in the background unless
+    // `sound` names a file that doesn't exist, which makes iOS fall back
+    // to the default notification sound.
     const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
+      presentAlert: false,
+      presentBanner: false,
+      presentList: false,
       presentBadge: false,
-      presentSound: true,
+      presentSound: false,
+      sound: '',
     );
     const details = NotificationDetails(
       android: androidDetails,
@@ -49,8 +58,8 @@ class NotificationService {
     );
     await _plugin.show(
       id: 0,
-      title: 'Rest complete',
-      body: 'Time to get back to it!',
+      title: 'Rest over',
+      body: 'Time for your next set.',
       notificationDetails: details,
     );
   }

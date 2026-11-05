@@ -79,7 +79,7 @@ Top-level UI pages, one per route. Full list:
 - **`save_workout_screen.dart`**: Intermediate screen for naming/saving a workout.
 - **`workout_history_screen.dart`**: Past workout logs overview.
 - **`see_all_history_screen.dart`**: Full history for a specific exercise.
-- **`workout_page.dart`**: Detail view for a specific workout from history.
+- **`workout_page.dart`**: Unused stub with hardcoded mock exercises (routed at `/workout_page` but nothing navigates there). To be replaced by a workout detail/edit screen.
 - **`exercise_page.dart`**: Detail view for a specific exercise (charts, PRs, history).
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
 - **`create_routine_screen.dart`**: UI to build and save a new routine.

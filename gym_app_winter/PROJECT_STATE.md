@@ -1,6 +1,6 @@
 # Project State — gym_app_winter
 
-> Last updated: 2026-11-05 (session 15)
+> Last updated: 2026-11-06 (session 16)
 > Branch: `vibecode-supreme` | Version: `1.0.1+5` | DB schema: v12
 
 ---
@@ -45,6 +45,7 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 | Dead code removal | ✅ Done | Deleted unreferenced `log_set_card_bonus.dart`, `exercise_tab_copy_landing.dart`, `compile_check.dart`, `datamodel/ExerciseModel.dart`, plus one-shot codemod scripts and stray dev artifacts. |
 | Test suite repaired | ✅ Done | All widget tests were failing with `LateInitializationError` in `ResponsiveHelper`. Design size is now `static const` and screen size defaults to it, so `w()`/`h()`/`sp()` are identity functions before `init()` — leaf widgets can be pumped directly in tests. `flutter test` passes. |
 | `CLAUDE.md` added | ✅ Done | Session-start context for Claude Code: points to this file and `CODEBASE_ROADMAP.md`, lists commands, conventions, and known traps. |
+| Roadmap group 1 — warm-ups | ✅ Done | (1) Bottom-nav tabs switch instantly: `MainScreen` uses `IndexedStack` instead of a cross-fading `Stack` of `AnimatedOpacity` (tab state still kept). (2) Removed `RestTimerNotifier().cancel()` on leaving the Exercises tab — it killed an active workout's rest timer. (3) Rest notification no longer presents in the foreground (`presentAlert/Banner/List/Sound: false`, `sound: ''` so background still gets the default sound); copy is now "Rest over" / "Time for your next set." |
 
 ---
 
@@ -66,7 +67,6 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 - [x] Save workout screen (rename, adjust date/duration manually)
 - [x] Workout summary screen (post-session review)
 - [x] Workout history screen with delete + undo
-- [x] Per-workout detail view (`workout_page.dart`)
 - [x] Clear all workout history
 - [x] Preserve exercise log history when deleting a custom exercise template (renames to `"(Deleted)"`)
 
@@ -120,9 +120,33 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 | Schema migration v8/v9 | Both migrations drop + recreate routines tables identically — one is redundant | Low |
 | Thin test coverage | `test/` covers only `WorkoutManager` tracking lists, `HistoryTile`, and `CustomBottomNavigationBar` rendering. No coverage of workout start/finish, DB queries, or volume calc | High |
 | `ExerciseLogs` join on `exerciseName` (string) | History joins use name-matching, not a foreign key — rename-on-delete workaround required | Medium |
-| Rest timer notification | Notification fires correctly but needs finetuning: notification copy, sound choice, and behaviour when app is foregrounded (currently shows banner even in-app since `presentAlert: true`) should all be revisited | Low |
+| Rest timer notification | Foreground banner and copy fixed (session 16). Still only fires once the app is foregrounded again, because the countdown is a Dart timer that iOS suspends — fixed by roadmap group 2 (scheduled notification). Custom sound not done (default iOS sound) | Medium |
 
 ---
+
+## Roadmap — fixes & features list (planned session 16)
+
+Worked in this order; each group builds on the one before. Decisions already made are noted inline.
+
+| Group | Item | Finding / decision |
+|---|---|---|
+| 1. Warm-ups | Remove bottom-nav tab transition | `MainScreen` cross-fades tabs with `AnimatedOpacity` (180 ms) → switch instantly, keep tab state |
+| | Rest-timer notification: no in-app banner, better copy/sound | `presentAlert: true` shows a banner in the foreground. Foreground already has haptic + snackbar + `SystemSound` |
+| | Rest timer killed by tab switch (bug) | `MainScreen._onTabSelected` cancels the global rest timer whenever you leave the Exercises tab — kills an active workout's timer too |
+| 2. Trustworthy timers | Rest + workout timers survive screen-off / background | Both count by adding one per tick (`_elapsedSeconds++`, `_remainingTime--`); iOS suspends Dart timers so they drift and the notification only fires on resume. Fix: compute from wall clock (`startTime`, `endAt`) + schedule the notification up front (`zonedSchedule`) |
+| | Rest timer padding on small screens | Fixed `SizedBox(width: 36)` + hardcoded popup `Offset(-200, 50)` in `rest_timer_button.dart` |
+| 3. Persistence | Active workout survives app kill | `WorkoutManager` is in-memory only. Decision: snapshot to a JSON file in the app documents dir on each change; restore on launch with Resume/Discard. `LogSetCard` already re-hydrates from `getLogsForExercise()`. Add start→finish/discard tests here |
+| 4. Active workout UI | Full-width `LogSetCard` overhaul | Same pass as below items — all live in `log_set_card.dart` / `active_workout_screen.dart` |
+| | Tick button returns | Decision: tick = mark set complete **and** auto-start rest timer; only ticked sets are saved |
+| | Workout duration UX | Decision: show start time, end time and duration; all editable. Start is set on start, end is set when you reach the save screen |
+| | Don't create catalog rows for unlogged exercises | `add_exercise_screen` writes `Exercises` rows (and restores / *permanently deletes* on "Start New") at add-time. Routine mode never cleans up; app-kill skips workout cleanup; "Start New" relabels history before the workout is saved. Fix: defer all catalog writes until logs are saved |
+| 5. Data model | `ExerciseLogs` → `exerciseId` FK (schema v13) | Done before history editing so edit code is written once against IDs |
+| 6. History | More accessible history | Only entry point today is a small icon on the Workouts tab |
+| | Search / filter history | By exercise, description, date range, muscle group |
+| | Edit past workouts | New detail/edit screen. `workout_page.dart` is a dead mock-data stub (not a detail view) — replace it |
+| 7. Polish | More exercises | 50 in `assets/exercises.json`; only 15 have `trackingType`, 9 `exerciseType` — expand and fill metadata |
+| | Stats tab formatting | Design pass |
+| | More unique front page | Design pass; will host recent history from group 6 |
 
 ## Planned / Backlog
 
