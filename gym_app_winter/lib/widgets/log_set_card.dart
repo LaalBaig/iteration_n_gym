@@ -198,6 +198,15 @@ class _LogSetCardState extends State<LogSetCard> {
             int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
             setData.durationMs = w * 1000;
             setData.timeBeforeStartMs = w * 1000;
+            final runningSince = setMap['runningSinceMs'] as int?;
+            if (runningSince != null) {
+              final elapsed = DateTime.now().millisecondsSinceEpoch - runningSince;
+              setData.durationMs = elapsed;
+              setData.timeBeforeStartMs = elapsed;
+              setData.startTimer(() {
+                if (mounted) setState(() {});
+              });
+            }
           }
           _sets.add(setData);
         }
@@ -626,6 +635,12 @@ class _LogSetCardState extends State<LogSetCard> {
           'reps': 0,
           'time': s.durationMs ~/ 1000,
           'isCompleted': s.isCompleted ? 1 : 0,
+          // Epoch ms the stopwatch would have started from zero. Lets a
+          // running timer keep going when this card is rebuilt (minimize /
+          // maximize) or the workout is restored after the app was killed.
+          if (s.isRunning && s.timerStartTime != null)
+            'runningSinceMs':
+                s.timerStartTime!.millisecondsSinceEpoch - s.timeBeforeStartMs,
         };
       } else if (widget.variant == LogSetCardVariant.bodyweight) {
         return <String, dynamic>{

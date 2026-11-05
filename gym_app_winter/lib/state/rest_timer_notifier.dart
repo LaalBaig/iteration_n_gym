@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gym_app_winter/main.dart';
 import 'package:gym_app_winter/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class RestTimerNotifier extends ChangeNotifier {
   static final RestTimerNotifier _instance = RestTimerNotifier._internal();
@@ -11,6 +12,8 @@ class RestTimerNotifier extends ChangeNotifier {
   RestTimerNotifier._internal();
 
   static const int _defaultDuration = 90;
+  static const _endAtPrefKey = 'restTimerEndAtMs';
+  static const _totalPrefKey = 'restTimerTotalSeconds';
 
   int _totalTime = _defaultDuration;
   bool _isRunning = false;
@@ -33,11 +36,34 @@ class RestTimerNotifier extends ChangeNotifier {
     _totalTime = seconds;
     _setDeadline(DateTime.now().add(Duration(seconds: _totalTime)));
     _isRunning = true;
+    _startTicking();
+    notifyListeners();
+  }
+
+  /// Resumes a countdown that was running when the app was killed. The OS
+  /// notification is already scheduled, so only the in-app state comes back.
+  Future<void> restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final endMs = prefs.getInt(_endAtPrefKey);
+    if (endMs == null || _isRunning) return;
+    final endAt = DateTime.fromMillisecondsSinceEpoch(endMs);
+    if (!endAt.isAfter(DateTime.now())) {
+      _clearPersisted();
+      return;
+    }
+    _endAt = endAt;
+    _totalTime = prefs.getInt(_totalPrefKey) ?? _defaultDuration;
+    _isRunning = true;
+    _startTicking();
+    notifyListeners();
+  }
+
+  void _startTicking() {
     _timer?.cancel();
+    _lastNotifiedRemaining = -1;
     // Sub-second polling so the display flips close to each second boundary
     // even after adjust() shifts the deadline off the tick phase.
     _timer = Timer.periodic(const Duration(milliseconds: 250), _tick);
-    notifyListeners();
   }
 
   void _tick(Timer timer) {
@@ -69,6 +95,21 @@ class RestTimerNotifier extends ChangeNotifier {
     NotificationService().scheduleRestComplete(endAt).catchError((e) {
       debugPrint('Scheduling rest notification failed: $e');
     });
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setInt(_endAtPrefKey, endAt.millisecondsSinceEpoch);
+      prefs.setInt(_totalPrefKey, _totalTime);
+    }).catchError((e) {
+      debugPrint('Persisting rest timer failed: $e');
+    });
+  }
+
+  void _clearPersisted() {
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.remove(_endAtPrefKey);
+      prefs.remove(_totalPrefKey);
+    }).catchError((e) {
+      debugPrint('Clearing rest timer failed: $e');
+    });
   }
 
   void _finish() async {
@@ -80,6 +121,7 @@ class RestTimerNotifier extends ChangeNotifier {
     _isRunning = false;
     _endAt = null;
     _timer?.cancel();
+    _clearPersisted();
     notifyListeners();
     if (overdue) return;
 
@@ -120,6 +162,7 @@ class RestTimerNotifier extends ChangeNotifier {
     _totalTime = _defaultDuration;
     _endAt = null;
     _isRunning = false;
+    _clearPersisted();
     NotificationService().cancelRestComplete().catchError((e) {
       debugPrint('Cancelling rest notification failed: $e');
     });

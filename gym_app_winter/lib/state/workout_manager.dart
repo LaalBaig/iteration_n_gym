@@ -4,6 +4,7 @@ import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/datamodel/exercise.dart';
+import 'package:gym_app_winter/services/workout_draft_store.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,9 @@ class WorkoutManager extends ChangeNotifier {
 
   double? _bodyweightKg;
 
+  Timer? _draftSaveDebounce;
+  AppLifecycleListener? _lifecycleListener;
+
   bool get isActive => _isActive;
   bool get isMinimized => _isMinimized;
   DateTime? get startTime => _startTime;
@@ -53,12 +57,14 @@ class WorkoutManager extends ChangeNotifier {
   void trackNewlyCreatedExercise(String id) {
     if (!_newlyCreatedExerciseIds.contains(id)) {
       _newlyCreatedExerciseIds.add(id);
+      _scheduleDraftSave();
     }
   }
 
   void trackRestoredExercise(String id) {
     if (!_restoredExerciseIds.contains(id)) {
       _restoredExerciseIds.add(id);
+      _scheduleDraftSave();
     }
   }
 
@@ -141,6 +147,136 @@ class WorkoutManager extends ChangeNotifier {
     return "${minutes}m ${seconds}s";
   }
 
+  // ---------------------------------------------------------------------------
+  // Draft persistence — the session lives in memory, so it is mirrored to a
+  // JSON file on every change and restored on launch if the app was killed.
+  // ---------------------------------------------------------------------------
+
+  static const _draftVersion = 1;
+
+  /// Persist + notify. Used by every state mutation; the 1 s duration tick
+  /// calls notifyListeners() directly since elapsed time derives from
+  /// [_startTime] and needs no saving.
+  void _changed() {
+    _scheduleDraftSave();
+    notifyListeners();
+  }
+
+  void _scheduleDraftSave() {
+    if (!_isActive) return;
+    _ensureLifecycleListener();
+    _draftSaveDebounce?.cancel();
+    _draftSaveDebounce = Timer(const Duration(milliseconds: 300), flushDraft);
+  }
+
+  void _ensureLifecycleListener() {
+    // Flush immediately when backgrounded: iOS may kill a suspended app
+    // without warning, so a pending debounce might never fire.
+    _lifecycleListener ??= AppLifecycleListener(
+      onInactive: flushDraft,
+      onPause: flushDraft,
+    );
+  }
+
+  /// Writes the current session to disk now, cancelling any pending debounce.
+  Future<void> flushDraft() {
+    _draftSaveDebounce?.cancel();
+    _draftSaveDebounce = null;
+    if (!_isActive) return Future.value();
+    return WorkoutDraftStore().save(toDraftJson());
+  }
+
+  /// Called once a session is finished or discarded: drops the draft and
+  /// notifies without re-saving.
+  void _endSession() {
+    _draftSaveDebounce?.cancel();
+    _draftSaveDebounce = null;
+    WorkoutDraftStore().clear();
+    notifyListeners();
+  }
+
+  Map<String, dynamic> toDraftJson() => {
+        'version': _draftVersion,
+        'startTime': _startTime?.millisecondsSinceEpoch,
+        'currentExerciseName': _currentExerciseName,
+        'setsCount': _setsCount,
+        'activeExercises': _activeExercises.map((e) => e.toMap()).toList(),
+        'workoutLogs': _workoutLogs,
+        'exerciseNotes': _exerciseNotes,
+        'newlyCreatedExerciseIds': _newlyCreatedExerciseIds,
+        'restoredExerciseIds': _restoredExerciseIds,
+      };
+
+  /// Rebuilds a session from [toDraftJson] output. The restored workout comes
+  /// back minimized, so the minimized bar acts as the "resume" affordance.
+  /// Returns false (leaving state untouched) if the draft is unusable.
+  bool restoreFromDraft(Map<String, dynamic> draft) {
+    if (_isActive) return false;
+    final startMs = draft['startTime'] as int?;
+    if (draft['version'] != _draftVersion || startMs == null) return false;
+
+    try {
+      final exercises = (draft['activeExercises'] as List)
+          .map((e) => Exercise.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      final logs = (draft['workoutLogs'] as Map).map(
+        (name, sets) => MapEntry(
+          name as String,
+          (sets as List).map((s) => Map<String, dynamic>.from(s as Map)).toList(),
+        ),
+      );
+
+      _activeExercises
+        ..clear()
+        ..addAll(exercises);
+      _workoutLogs
+        ..clear()
+        ..addAll(logs);
+      _exerciseNotes
+        ..clear()
+        ..addAll(Map<String, String>.from(draft['exerciseNotes'] as Map));
+      _newlyCreatedExerciseIds
+        ..clear()
+        ..addAll(List<String>.from(draft['newlyCreatedExerciseIds'] as List));
+      _restoredExerciseIds
+        ..clear()
+        ..addAll(List<String>.from(draft['restoredExerciseIds'] as List));
+    } catch (e) {
+      debugPrint('Workout draft malformed, ignoring: $e');
+      return false;
+    }
+
+    _startTime = DateTime.fromMillisecondsSinceEpoch(startMs);
+    _currentExerciseName = (draft['currentExerciseName'] as String?) ?? "No exercise";
+    _setsCount = (draft['setsCount'] as int?) ?? 0;
+    _isActive = true;
+    _isMinimized = true;
+    _beginSessionTimers();
+    notifyListeners();
+    return true;
+  }
+
+  /// Restores a draft left behind by a killed app, if there is one.
+  Future<bool> restoreDraft() async {
+    final draft = await WorkoutDraftStore().load();
+    if (draft == null) return false;
+    final restored = restoreFromDraft(draft);
+    if (!restored) await WorkoutDraftStore().clear();
+    return restored;
+  }
+
+  void _beginSessionTimers() {
+    SharedPreferences.getInstance().then((prefs) {
+      _bodyweightKg = prefs.getDouble('userBodyweightKg');
+    });
+
+    _timer?.cancel();
+    // Ticks only to repaint the duration display.
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      notifyListeners();
+    });
+  }
+
   void startWorkout() {
     if (_isActive) return;
     _isActive = true;
@@ -154,29 +290,21 @@ class WorkoutManager extends ChangeNotifier {
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
 
-    SharedPreferences.getInstance().then((prefs) {
-      _bodyweightKg = prefs.getDouble('userBodyweightKg');
-    });
-
-    _timer?.cancel();
-    // Ticks only to repaint the duration display.
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      notifyListeners();
-    });
-    notifyListeners();
+    _beginSessionTimers();
+    _changed();
   }
 
   void addExercise(Exercise exercise) {
     if (!_activeExercises.any((e) => e.name == exercise.name)) {
       _activeExercises.add(exercise);
       _currentExerciseName = exercise.name;
-      notifyListeners();
+      _changed();
     }
   }
 
   void addLogsForExercise(String exerciseName, List<Map<String, dynamic>> sets) {
     _workoutLogs[exerciseName] = sets;
-    notifyListeners();
+    _changed();
   }
 
   List<Map<String, dynamic>>? getLogsForExercise(String exerciseName) {
@@ -185,6 +313,7 @@ class WorkoutManager extends ChangeNotifier {
 
   void setNoteForExercise(String exerciseName, String note) {
     _exerciseNotes[exerciseName] = note;
+    _scheduleDraftSave();
   }
 
   String getNoteForExercise(String exerciseName) {
@@ -193,32 +322,32 @@ class WorkoutManager extends ChangeNotifier {
 
   void minimize() {
     _isMinimized = true;
-    notifyListeners();
+    _changed();
   }
 
   void maximize() {
     _isMinimized = false;
-    notifyListeners();
+    _changed();
   }
 
   void updateExercise(String name) {
     _currentExerciseName = name;
-    notifyListeners();
+    _changed();
   }
 
   void updateSets(int count) {
     _setsCount = count;
-    notifyListeners();
+    _changed();
   }
 
   void incrementSet() {
     _setsCount++;
-    notifyListeners();
+    _changed();
   }
 
   void decrementSet() {
     if (_setsCount > 0) _setsCount--;
-    notifyListeners();
+    _changed();
   }
 
   void removeExercise(String exerciseName) {
@@ -232,7 +361,7 @@ class WorkoutManager extends ChangeNotifier {
     if (_currentExerciseName == exerciseName) {
       _currentExerciseName = _activeExercises.isNotEmpty ? _activeExercises.last.name : "No exercise";
     }
-    notifyListeners();
+    _changed();
   }
 
   void replaceExercise(String oldName, Exercise newExercise) {
@@ -249,7 +378,7 @@ class WorkoutManager extends ChangeNotifier {
     if (_currentExerciseName == oldName) {
       _currentExerciseName = newExercise.name;
     }
-    notifyListeners();
+    _changed();
   }
 
   void reorderExercises(int oldIndex, int newIndex) {
@@ -258,7 +387,7 @@ class WorkoutManager extends ChangeNotifier {
     }
     final Exercise exercise = _activeExercises.removeAt(oldIndex);
     _activeExercises.insert(newIndex, exercise);
-    notifyListeners();
+    _changed();
   }
 
   Future<String> finishWorkout({
@@ -400,7 +529,7 @@ class WorkoutManager extends ChangeNotifier {
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
     _timer?.cancel();
-    notifyListeners();
+    _endSession();
 
     return workoutId;
   }
@@ -440,7 +569,7 @@ class WorkoutManager extends ChangeNotifier {
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
     _timer?.cancel();
-    notifyListeners();
+    _endSession();
   }
 }
 
