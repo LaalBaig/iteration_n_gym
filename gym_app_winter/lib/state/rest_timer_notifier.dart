@@ -29,8 +29,8 @@ class RestTimerNotifier extends ChangeNotifier {
   }
   bool get isRunning => _isRunning;
 
-  void start() {
-    _totalTime = _defaultDuration;
+  void start({int seconds = _defaultDuration}) {
+    _totalTime = seconds;
     _setDeadline(DateTime.now().add(Duration(seconds: _totalTime)));
     _isRunning = true;
     _timer?.cancel();
@@ -51,7 +51,13 @@ class RestTimerNotifier extends ChangeNotifier {
   }
 
   void adjust(int seconds) {
-    if (!_isRunning) return;
+    // Once a countdown has finished, adding time starts a fresh one rather
+    // than being ignored, so the user doesn't have to close and reopen the
+    // popup to rest again.
+    if (!_isRunning) {
+      if (seconds > 0) start(seconds: seconds);
+      return;
+    }
     final remaining = max(5, remainingTime + seconds);
     _setDeadline(DateTime.now().add(Duration(seconds: remaining)));
     notifyListeners();

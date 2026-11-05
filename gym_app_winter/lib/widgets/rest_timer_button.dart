@@ -17,6 +17,12 @@ class _RestTimerButtonState extends State<RestTimerButton> {
   bool _isPopupOpen = false;
 
   void _togglePopup() {
+    // A finished timer leaves the popup open at 0:00; tapping the button
+    // again should start the next rest, not just dismiss it.
+    if (_isPopupOpen && !RestTimerNotifier().isRunning) {
+      RestTimerNotifier().start();
+      return;
+    }
     if (_isPopupOpen) {
       _closePopup();
     } else {

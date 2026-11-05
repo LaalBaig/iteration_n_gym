@@ -23,10 +23,17 @@ void main() {
     expect(timer.remainingTime, 5);
   });
 
-  test('adjust is ignored when the timer is not running', () {
-    timer.adjust(15);
+  test('subtracting is ignored when the timer is not running', () {
+    timer.adjust(-15);
     expect(timer.isRunning, isFalse);
     expect(timer.remainingTime, 0);
+  });
+
+  test('adding time after the timer stopped starts a fresh countdown', () {
+    timer.adjust(15);
+    expect(timer.isRunning, isTrue);
+    expect(timer.totalTime, 15);
+    expect(timer.remainingTime, 15);
   });
 
   test('cancel stops the countdown', () {
