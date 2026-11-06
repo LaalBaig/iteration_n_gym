@@ -266,7 +266,7 @@ class _LogSetCardState extends State<LogSetCard> {
   void _loadPreviousLogs() async {
     final db = DatabaseService().db;
     try {
-      final logs = await (db.select(db.exerciseLogs)..where((t) => t.exerciseName.equals(widget.exerciseName))).get();
+      final logs = await db.getLogsForExercise(widget.exerciseName);
       if (mounted) {
         setState(() {
           _repMaxes.clear();

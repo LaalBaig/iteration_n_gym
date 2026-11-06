@@ -28,7 +28,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 ## Architecture in one breath
 
 - `lib/state/workout_manager.dart` — singleton `ChangeNotifier`, the brain of an active workout (start / log / minimize / finish → batch-writes to DB). Most workout-logic changes go here.
-- `lib/database/database.dart` — Drift schema (currently **v12**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
+- `lib/database/database.dart` — Drift schema (currently **v13**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
 - `lib/navigation/app_router.dart` — every route. New screen = file in `lib/screens/` + route here.
 - Screens read the DB directly via `StreamBuilder`/`FutureBuilder`; live session data comes from `WorkoutManager`.
 - User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`.
@@ -45,7 +45,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 
 ## Known traps
 
-- `ExerciseLogs` joins to exercises by **`exerciseName` string**, not FK. Renaming/deleting an exercise breaks history unless handled — permanent delete relabels logs to `"[Name] (Deleted)"`.
+- `ExerciseLogs` link to exercises by **`exerciseId`** (v13; nullable, not a declared FK). Always set it when inserting logs. `exerciseName` is only a display snapshot. Permanent delete nulls the id and relabels logs `"[Name] (Deleted)"` (`_detachLogs`). Routes still pass names; resolve with `resolveExerciseId()`.
 - Exercise visibility uses two flags: `isDeleted` + `isTracked`. "Recently Deleted" = `isDeleted && isTracked`; `isDeleted && !isTracked` is a hidden limbo state. Get this wrong and duplicate-name checks misfire.
 - Timed sets: only mark `isCompleted` when duration ≥ 1000 ms, or zero-length sets leak into the DB.
 - A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16).

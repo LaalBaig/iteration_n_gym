@@ -219,6 +219,7 @@ class _ExercisePageState extends State<ExercisePage> {
                         await DatabaseService().db.insertExerciseLog(
                           ExerciseLogsCompanion.insert(
                             workoutId: workoutId,
+                            exerciseId: Value(_exercise?.id),
                             exerciseName: widget.exerciseName,
                             setNumber: i + 1,
                             weight: ((setData[i]['weight'] as int?) ?? 0).toDouble(),

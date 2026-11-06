@@ -511,20 +511,20 @@ class WorkoutManager extends ChangeNotifier {
       final completedSets = sets.where((s) => _isSetLogged(exerciseName, s)).toList();
       if (completedSets.isEmpty) continue;
 
-      // Must run before this exercise's logs are inserted: a "recreate"
-      // relabels every log under the name to "(Deleted)", which would
-      // otherwise catch this session's logs too.
+      // Catalog first, so the logs can be linked to the row's id. A
+      // "recreate" detaches the old row's history before its new row exists.
       final pending = _pendingCatalog[exerciseName];
       if (pending != null) {
         await _applyPendingCatalogEntry(exerciseName, pending);
       }
+      final exerciseId = await _upsertCatalogRow(exerciseName, formattedDate);
 
       final exerciseNote = _exerciseNotes[exerciseName];
-      // Save completed sets
       for (int i = 0; i < completedSets.length; i++) {
         await db.insertExerciseLog(
           ExerciseLogsCompanion.insert(
             workoutId: workoutId,
+            exerciseId: Value(exerciseId),
             exerciseName: exerciseName,
             setNumber: i + 1,
             weight: ((completedSets[i]['weight'] as int?) ?? 0).toDouble(),
@@ -532,58 +532,6 @@ class WorkoutManager extends ChangeNotifier {
             time: completedSets[i].containsKey('time') ? Value(completedSets[i]['time'] as int?) : const Value.absent(),
             notes: i == 0 ? Value(exerciseNote?.isNotEmpty == true ? exerciseNote : null) : const Value.absent(),
           ),
-        );
-      }
-
-      // Add/update exercise in individual exercise database
-      final existingList = await (db.select(db.exercises)..where((t) => t.name.equals(exerciseName))).get();
-      final existing = existingList.isEmpty 
-          ? null 
-          : existingList.firstWhere((e) => !e.isDeleted, orElse: () => existingList.first);
-      if (existing != null) {
-        // Backfill exerciseType/trackingType from the active session's exercise
-        // if the stored row predates that metadata (e.g. logged before the
-        // bodyweight-volume feature existed and never updated since).
-        final activeEx = _activeExercises.firstWhere(
-          (e) => e.name == exerciseName,
-          orElse: () => Exercise(id: '', name: '', lastLog: '', category: ''),
-        );
-        await db.addExercise(
-          ExercisesCompanion(
-            id: Value(existing.id),
-            name: Value(existing.name),
-            category: Value(existing.category),
-            lastLog: Value(formattedDate),
-            exerciseType: Value(existing.exerciseType ?? activeEx.exerciseType),
-            trackingType: Value(existing.trackingType ?? activeEx.trackingType),
-            isDeleted: Value(existing.isDeleted),
-          ),
-        );
-      } else {
-        // Get active exercise metadata
-        final activeEx = _activeExercises.firstWhere(
-          (e) => e.name == exerciseName,
-          orElse: () => Exercise(
-            id: '${DateTime.now().millisecondsSinceEpoch}_${exerciseName.hashCode}',
-            name: exerciseName,
-            category: 'Other',
-            lastLog: '',
-          ),
-        );
-        // e.g. started from a routine: fill muscle groups from the catalog
-        // so the exercise counts toward muscle stats.
-        final muscles = (await _catalogMusclesByName())[exerciseName] ?? const [];
-        await db.addExerciseWithMuscles(
-          ExercisesCompanion(
-            id: Value(activeEx.id),
-            name: Value(activeEx.name),
-            category: Value(activeEx.category),
-            lastLog: Value(formattedDate),
-            exerciseType: Value(activeEx.exerciseType),
-            trackingType: Value(activeEx.trackingType),
-            isDeleted: const Value(false),
-          ),
-          muscles,
         );
       }
     }
@@ -632,6 +580,64 @@ class WorkoutManager extends ChangeNotifier {
     _endSession();
 
     return workoutId;
+  }
+
+  /// Records [exerciseName] as logged in the catalog (creating its row if
+  /// none exists) and returns the row id its logs should link to.
+  Future<String> _upsertCatalogRow(String exerciseName, String formattedDate) async {
+    final db = DatabaseService().db;
+    final existingList = await (db.select(db.exercises)..where((t) => t.name.equals(exerciseName))).get();
+    final existing = existingList.isEmpty 
+        ? null 
+        : existingList.firstWhere((e) => !e.isDeleted, orElse: () => existingList.first);
+    if (existing != null) {
+      // Backfill exerciseType/trackingType from the active session's exercise
+      // if the stored row predates that metadata (e.g. logged before the
+      // bodyweight-volume feature existed and never updated since).
+      final activeEx = _activeExercises.firstWhere(
+        (e) => e.name == exerciseName,
+        orElse: () => Exercise(id: '', name: '', lastLog: '', category: ''),
+      );
+      await db.addExercise(
+        ExercisesCompanion(
+          id: Value(existing.id),
+          name: Value(existing.name),
+          category: Value(existing.category),
+          lastLog: Value(formattedDate),
+          exerciseType: Value(existing.exerciseType ?? activeEx.exerciseType),
+          trackingType: Value(existing.trackingType ?? activeEx.trackingType),
+          isDeleted: Value(existing.isDeleted),
+        ),
+      );
+      return existing.id;
+    } else {
+      // Get active exercise metadata
+      final activeEx = _activeExercises.firstWhere(
+        (e) => e.name == exerciseName,
+        orElse: () => Exercise(
+          id: '${DateTime.now().millisecondsSinceEpoch}_${exerciseName.hashCode}',
+          name: exerciseName,
+          category: 'Other',
+          lastLog: '',
+        ),
+      );
+      // e.g. started from a routine: fill muscle groups from the catalog
+      // so the exercise counts toward muscle stats.
+      final muscles = (await _catalogMusclesByName())[exerciseName] ?? const [];
+      await db.addExerciseWithMuscles(
+        ExercisesCompanion(
+          id: Value(activeEx.id),
+          name: Value(activeEx.name),
+          category: Value(activeEx.category),
+          lastLog: Value(formattedDate),
+          exerciseType: Value(activeEx.exerciseType),
+          trackingType: Value(activeEx.trackingType),
+          isDeleted: const Value(false),
+        ),
+        muscles,
+      );
+      return activeEx.id;
+    }
   }
 
   Future<void> _applyPendingCatalogEntry(String exerciseName, PendingCatalogEntry entry) async {

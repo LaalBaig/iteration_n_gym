@@ -1,7 +1,7 @@
 # Project State — gym_app_winter
 
-> Last updated: 2026-11-06 (session 16)
-> Branch: `vibecode-supreme` | Version: `1.0.1+5` | DB schema: v12
+> Last updated: 2026-11-06 (session 17)
+> Branch: `vibecode-supreme` | Version: `1.0.1+5` | DB schema: v13
 
 ---
 
@@ -53,6 +53,7 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 | Roadmap 4b — tick button returns | ✅ Done | Live active-workout card only (`LogSetCard._isLiveWorkout`): weighted/bodyweight rows get a trailing tick (needs weight+reps / reps, else snackbar); ticking completes the set, light haptic, and (re)starts the rest timer. Stopping a timed set at ≥1 s does the same. Remove-set moved under the set number (as timed rows already had). Saving does **not** depend on the tick: `WorkoutManager._isSetLogged` = valid values for the type, so filled-but-unticked sets are saved and counted (user decision after device test); empty rows and ticked-then-cleared rows are not. Sets counters on the live summary and save screen now count only filled sets (were counting every row, including empty ones). |
 | Roadmap 4c — start / end / duration | ✅ Done | Live summary: tap Duration to correct the start time (`WorkoutManager.setStartTime`, clamped to now; a later-than-now time means before midnight). Durations ≥1 h read `1h 5m`. Save screen: Start and End fields; end is fixed when the screen opens. Editing Start shifts the session (keeps length), End or Duration changes the length; an end before the start rolls to the next day. |
 | Roadmap 4d — full-width set card | ✅ Done | `LogSetCard(fullWidth: true)` in the active workout: no radius/side borders (top+bottom hairline), 16 pt row inset instead of 24, list has no side margin. Routine builder and standalone exercise page keep the rounded card. ⚠️ Not yet checked on device in light/dark. |
+| Roadmap group 5 — logs linked by exercise ID (schema v13) | ✅ Done | New nullable `ExerciseLogs.exerciseId` (+ index `idx_exercise_logs_exercise_id`, created in `onCreate` and after every upgrade). v13 migration backfills it by name, preferring the live row, then tracked, then lowest id; `"(Deleted)"` logs stay null. `exerciseName` is kept as a display snapshot. `finishWorkout` now writes the catalog row first (`_upsertCatalogRow` returns its id), then inserts logs with that id; the exercise page's standalone log sets it too. Reads go by id: `resolveExerciseId(name)` → `getLogsForExercise` / `watchLogsWithWorkoutForExercise` (unlinked-by-name fallback when no row exists); `watchAllLogsWithWorkoutAndExercise` joins on id (in-memory dedupe removed). Permanent delete / template delete use `_detachLogs`: null the id + relabel `"[Name] (Deleted)"`. Routes and `RoutineExercises` still key by name. Test hooks: `AppDatabase.forTesting(executor)`, `DatabaseService().db` setter. Tests: `test/database_exercise_id_test.dart` (real v12 → v13 migration, delete/recreate, duplicate-name rows, `finishWorkout` linking). |
 
 ---
 
@@ -123,10 +124,9 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 | Area | Issue | Severity |
 |---|---|---|
 | `MuscleGroup` ID generation | Uses `ms_hashCode` — not guaranteed unique across concurrent inserts in `addExerciseWithMuscles` | Low |
-| `watchAllLogsWithWorkoutAndExercise` | Deduplication done in-memory via `Map` — could be done at query level | Low |
 | Schema migration v8/v9 | Both migrations drop + recreate routines tables identically — one is redundant | Low |
-| Thin test coverage | `test/` covers `WorkoutManager` tracking lists + draft persistence, `RestTimerNotifier`, `WorkoutDraftStore`, `HistoryTile`, and `CustomBottomNavigationBar`. Still no coverage of `finishWorkout` (needs a test DB), DB queries, or volume calc | High |
-| `ExerciseLogs` join on `exerciseName` (string) | History joins use name-matching, not a foreign key — rename-on-delete workaround required | Medium |
+| Thin test coverage | `test/` covers `WorkoutManager` tracking lists + draft persistence, DB exercise-id linking + v13 migration + `finishWorkout` (in-memory `NativeDatabase`), `RestTimerNotifier`, `WorkoutDraftStore`, `HistoryTile`, and `CustomBottomNavigationBar`. Still no coverage of `finishWorkout` (needs a test DB), DB queries, or volume calc | High |
+| Name-keyed routes / routines | `/exercise_page/:exerciseName`, `/see_all_history/:exerciseName` and `RoutineExercises.exerciseName` still identify exercises by name (resolved to an id via `resolveExerciseId`). Fine while live names are unique; a rename feature would need routes by id | Low |
 
 ---
 
@@ -169,7 +169,7 @@ Worked in this order; each group builds on the one before. Decisions already mad
 - [ ] Pagination or lazy loading for long exercise history lists
 - [ ] Tests for `WorkoutManager` state transitions (start → log → finish/discard) — only tracking-list tests exist so far
 - [x] Consolidate `exercises_tab_landing` and `exercise_tab_copy_landing` (copy deleted as dead code)
-- [ ] Migrate `ExerciseLogs.exerciseName` join to use `exerciseId` FK
+- [x] Migrate `ExerciseLogs.exerciseName` join to use `exerciseId` (v13)
 
 ---
 
@@ -181,7 +181,7 @@ Worked in this order; each group builds on the one before. Decisions already mad
 | `MuscleGroups` | v3 | `id`, `name (unique)` |
 | `ExerciseMuscleGroups` | v3 | `(exerciseId, muscleGroupId)` PK, `role` (1=Primary, 2=Secondary) |
 | `Workouts` | v1 | `id`, `startTime`, `endTime`, `isStandalone`, `description` |
-| `ExerciseLogs` | v1 | `id`, `workoutId`, `exerciseName`, `setNumber`, `weight`, `reps`, `time` (v11), `notes` (v12) |
+| `ExerciseLogs` | v1 | `id`, `workoutId`, `exerciseId` (v13, nullable, indexed), `exerciseName` (display snapshot), `setNumber`, `weight`, `reps`, `time` (v11), `notes` (v12) |
 | `Routines` | v7 | `id`, `title` |
 | `RoutineExercises` | v7 | `routineId`, `exerciseName`, `category`, `exerciseType`, `trackingType`, `exerciseOrder`, `sets` |
 
