@@ -5,7 +5,6 @@ import 'package:gym_app_winter/screens/workout_tab.dart';
 import 'package:gym_app_winter/screens/profile_tab.dart';
 import 'package:gym_app_winter/palette/color_scheme.dart';
 import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
-import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -47,9 +46,6 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _onTabSelected(int index) {
-    if (_selectedIndex == 1 && index != 1) {
-      RestTimerNotifier().cancel();
-    }
     setState(() => _selectedIndex = index);
     MainScreen.activeTabNotifier.value = index;
   }
@@ -62,20 +58,10 @@ class _MainScreenState extends State<MainScreen> {
       extendBody: true,
       body: SafeArea(
         bottom: false,
-        child: Stack(
-          fit: StackFit.expand,
-          children: List.generate(_tabs.length, (i) {
-            final isSelected = i == _selectedIndex;
-            return IgnorePointer(
-              ignoring: !isSelected,
-              child: AnimatedOpacity(
-                opacity: isSelected ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeIn,
-                child: _tabs[i],
-              ),
-            );
-          }),
+        child: IndexedStack(
+          index: _selectedIndex,
+          sizing: StackFit.expand,
+          children: _tabs,
         ),
       ),
       bottomNavigationBar: isKeyboardOpen

@@ -10,7 +10,19 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 class WorkoutButtonTop extends StatelessWidget {
   const WorkoutButtonTop({super.key});
 
-  void _showActiveWorkoutDialog(BuildContext context) {
+  /// Starts an empty workout, or offers resume / start-new if one is
+  /// already running. Shared by every "Start workout" button.
+  static void start(BuildContext context) {
+    HapticFeedback.mediumImpact();
+    if (WorkoutManager().isActive) {
+      _showActiveWorkoutDialog(context);
+    } else {
+      WorkoutManager().startWorkout();
+      context.push('/active_workout');
+    }
+  }
+
+  static void _showActiveWorkoutDialog(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -157,15 +169,7 @@ class WorkoutButtonTop extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(24.0, 12, 24, 4),
       child: BouncingButton(
-        onTap: () {
-          HapticFeedback.mediumImpact();
-          if (WorkoutManager().isActive) {
-            _showActiveWorkoutDialog(context);
-          } else {
-            WorkoutManager().startWorkout();
-            context.push('/active_workout');
-          }
-        },
+        onTap: () => start(context),
         child: Container(
           decoration: ShapeDecoration(
             color: Theme.of(context).colorScheme.primary,

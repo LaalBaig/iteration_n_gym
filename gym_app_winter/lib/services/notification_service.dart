@@ -1,4 +1,5 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -8,21 +9,33 @@ class NotificationService {
   final _plugin = FlutterLocalNotificationsPlugin();
 
   Future<void> initialize() async {
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: false,
       requestSoundPermission: true,
     );
-    const settings = InitializationSettings(android: androidSettings, iOS: iosSettings);
+    const settings = InitializationSettings(
+      android: androidSettings,
+      iOS: iosSettings,
+    );
     await _plugin.initialize(settings: settings);
 
     await _plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.requestNotificationsPermission();
   }
 
-  Future<void> showRestCompleteNotification() async {
+  static const _restCompleteId = 0;
+
+  /// Schedules the rest-complete alert with the OS so it still fires while
+  /// the app is suspended (screen off / backgrounded), when Dart timers stop.
+  /// Re-scheduling replaces any pending alert, since the id is fixed.
+  Future<void> scheduleRestComplete(DateTime at) async {
     const androidDetails = AndroidNotificationDetails(
       'rest_timer',
       'Rest Timer',
@@ -31,17 +44,35 @@ class NotificationService {
       priority: Priority.high,
       playSound: true,
     );
+    // The present* flags only govern foreground presentation. In-app, the
+    // rest timer already gives haptics, a snackbar and a system sound, so
+    // the notification stays silent and off-screen there. Setting
+    // presentSound to false would also mute it in the background unless
+    // `sound` names a file that doesn't exist, which makes iOS fall back
+    // to the default notification sound.
     const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
+      presentAlert: false,
+      presentBanner: false,
+      presentList: false,
       presentBadge: false,
-      presentSound: true,
+      presentSound: false,
+      sound: '',
     );
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
-    await _plugin.show(
-      id: 0,
-      title: 'Rest complete',
-      body: 'Time to get back to it!',
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
+    await _plugin.zonedSchedule(
+      id: _restCompleteId,
+      // UTC is built into the timezone package, so no tz database load is
+      // needed — only the absolute instant matters here.
+      scheduledDate: tz.TZDateTime.from(at, tz.UTC),
+      title: 'Rest over',
+      body: 'Time for your next set.',
       notificationDetails: details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
   }
+
+  Future<void> cancelRestComplete() => _plugin.cancel(id: _restCompleteId);
 }

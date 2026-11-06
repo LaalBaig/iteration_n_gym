@@ -8,6 +8,9 @@ import 'package:gym_app_winter/main.dart' as import_main;
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:go_router/go_router.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/display_name.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -94,8 +97,7 @@ class _ProfileTabState extends State<ProfileTab> {
     );
 
     if (result != null && result.isNotEmpty) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_nameKey, result);
+      await DisplayName.set(result);
       if (mounted) setState(() => _displayName = result);
     }
   }
@@ -158,14 +160,13 @@ class _ProfileTabState extends State<ProfileTab> {
     );
 
     if (result != null) {
-      final prefs = await SharedPreferences.getInstance();
       if (result.isEmpty) {
-        await prefs.remove(_weightKey);
+        await Bodyweight.set(null);
         if (mounted) setState(() => _bodyweightKg = null);
       } else {
         final parsed = double.tryParse(result);
         if (parsed != null) {
-          await prefs.setDouble(_weightKey, parsed);
+          await Bodyweight.set(parsed);
           if (mounted) setState(() => _bodyweightKg = parsed);
         }
       }
@@ -364,6 +365,26 @@ class _ProfileTabState extends State<ProfileTab> {
                       subtitle: _bodyweightKg != null
                           ? '${_bodyweightKg!.toStringAsFixed(1)} kg'
                           : 'Not set',
+                      trailing: Icon(Icons.chevron_right, color: context.colors.emptyText),
+                    ),
+                  ],
+                ),
+              ),
+
+              SizedBox(height: ResponsiveHelper.h(32)),
+
+              // ── Data ─────────────────────────────────────────────────────
+              _SectionLabel('DATA'),
+              SizedBox(height: ResponsiveHelper.h(8)),
+
+              BouncingButton(
+                onTap: () => context.push('/export_history'),
+                child: _SettingsCard(
+                  children: [
+                    _SettingsRow(
+                      icon: Icons.ios_share_outlined,
+                      label: 'Export Workout History',
+                      subtitle: 'Save as CSV or JSON',
                       trailing: Icon(Icons.chevron_right, color: context.colors.emptyText),
                     ),
                   ],

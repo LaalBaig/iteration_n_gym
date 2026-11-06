@@ -26,8 +26,7 @@ Handles all local persistence.
 
 ### 3. `datamodel/`
 Contains plain Dart classes representing core in-memory business entities (independent of Drift schema classes).
-- **`exercise.dart`**: Basic exercise data (name, muscle group, etc.) used in-session.
-- **`ExerciseModel.dart`**: A richer exercise model used for UI state.
+- **`exercise.dart`**: Exercise data (name, muscle group, etc.) used in-session and in UI state.
 - **`ExerciseLog.dart`**: Represents a logged exercise in a session.
 - **`ExerciseLogEntry.dart`**: Represents a single set entry within an exercise log.
 - **`Workout.dart`**: Represents an active or completed workout session.
@@ -48,10 +47,12 @@ Handles all routing logic.
 
 | Path | Screen |
 |---|---|
+| `/splash` | `SplashScreen` (initial location; routes to `/onboarding` or `/`) |
+| `/onboarding` | `OnboardingScreen` (first launch only) |
 | `/` | `MainScreen` |
 | `/active_workout` | `ActiveWorkoutScreen` (slides up) |
 | `/add_exercise` | `AddExerciseScreen` |
-| `/workout_page` | `WorkoutPage` |
+| `/workout/:workoutId` | `WorkoutDetailScreen` |
 | `/workout_summary` | `WorkoutSummaryScreen` |
 | `/workout_history` | `WorkoutHistoryScreen` |
 | `/save_workout` | `SaveWorkoutScreen` |
@@ -61,33 +62,38 @@ Handles all routing logic.
 | `/recently_deleted` | `RecentlyDeletedScreen` |
 | `/exercise_page/:exerciseName` | `ExercisePage` |
 | `/see_all_history/:exerciseName` | `SeeAllHistoryScreen` |
+| `/exercise_notes/:exerciseName` | `ExerciseNotesScreen` |
+| `/export_history` | `ExportHistoryScreen` |
 
 ### 7. `screens/`
 Top-level UI pages, one per route. Full list:
+- **`splash_screen.dart`**: Animated logo splash; decides between onboarding and the main shell.
+- **`onboarding_screen.dart`**: 3-step first-launch flow (name → bodyweight → welcome).
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
-- **`workout_tab.dart`**: The Workouts tab — shows recent workouts, start options.
+- **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.
 - **`exercises_tab_landing.dart`**: The Exercises tab — browseable exercise catalog.
-- **`exercise_tab_copy_landing.dart`**: Variant of the exercises tab (used in specific flows).
-- **`stats_tab.dart`**: Stats tab — workout analytics and volume charts.
+- **`stats_tab.dart`**: Stats tab — one period selector (week/month/year/all) drives every card except Personal Records (all time). Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
 - **`active_workout_screen.dart`**: The live workout session view.
 - **`add_exercise_screen.dart`**: Search and add exercises to an active workout.
 - **`workout_summary_screen.dart`**: Post-workout review shown after finishing.
 - **`save_workout_screen.dart`**: Intermediate screen for naming/saving a workout.
-- **`workout_history_screen.dart`**: Past workout logs overview.
+- **`workout_history_screen.dart`**: Past workouts list with search, period filter and month headers. Also exports `confirmAndDeleteWorkout()`.
+- **`exercise_notes_screen.dart`**: `/exercise_notes/:exerciseName`, every note on one exercise, newest first (tiles open the workout).
+- **`workout_detail_screen.dart`**: One past workout; read-only view plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise?mode=routine`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
 - **`see_all_history_screen.dart`**: Full history for a specific exercise.
-- **`workout_page.dart`**: Detail view for a specific workout from history.
 - **`exercise_page.dart`**: Detail view for a specific exercise (charts, PRs, history).
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
 - **`create_routine_screen.dart`**: UI to build and save a new routine.
 - **`custom_exercise_screen.dart`**: UI to create a new custom exercise.
 - **`recently_deleted_screen.dart`**: Recover soft-deleted workouts or exercises.
+- **`export_history_screen.dart`**: Choose scope (all / one exercise) and format (CSV / JSON), then share.
 
 ### 8. `widgets/`
 Reusable UI components. Organized by concern:
 
 **Active Workout / Logging**
-- `log_set_card.dart` / `log_set_card_bonus.dart`: Complex set-logging forms (reps, weight, time).
+- `log_set_card.dart`: Set-logging form with weighted / bodyweight / timed variants (`LogSetCardVariant`).
 - `rest_timer_button.dart`: Interactive button for starting/stopping the rest timer.
 - `minimized_workout_bar.dart`: Floating bar shown when a workout is minimized.
 - `confirm_log.dart`: Dialog/prompt to confirm logging a set.
@@ -98,7 +104,8 @@ Reusable UI components. Organized by concern:
 - `personal_records_card.dart`: Displays personal records per exercise.
 - `top_exercises_card.dart`: Shows most-performed exercises by volume.
 - `muscle_group_focus_card.dart`: Breakdown of training focus by muscle group.
-- `muscle_volume_heatmap.dart`: Visual heatmap of muscle volume trained.
+- `muscle_volume_heatmap.dart`: Heatmap of **sets** per category per time column (sets keep one unit across lifting and cardio).
+- `volume_trend_card.dart`: kg lifted per column of the selected period.
 - `progress_chart.dart`: Line/bar chart for tracking progress over time.
 
 **Lists / Tiles**
@@ -107,10 +114,10 @@ Reusable UI components. Organized by concern:
 - `workout_summary_card.dart`: Card summarizing a completed workout.
 
 **Layout / Shared**
-- `app_card.dart`: Base card component with consistent styling used across the app.
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
-- `workout_button_top.dart`: Top-of-screen workout action button.
+- `workout_button_top.dart`: `WorkoutButtonTop.start(context)` is the shared start-or-resume action (its widget is no longer on home).
+- `home_start_panel.dart`: Home top: slim Mon–Sun days-trained bar above the Start button.
 - `bouncing_button.dart`: Button with a bounce animation.
 - `search_bar.dart`: Search input widget used in exercise browsing.
 - `empty_exercise_screen.dart`: Empty state UI when no exercises are found.
@@ -123,10 +130,15 @@ Manages visual identity.
 - **`constants/spacing.dart`**: Constants for padding and margins for consistent UI density.
 
 ### 10. `utils/`
-- **`responsive_helper.dart`**: Adapts UI components to different screen sizes and text scaling settings.
+- **`responsive_helper.dart`**: Scales sizes against a 390×844 design base (`w()`, `h()`, `sp()`). Safe to call before `init()` — returns values unscaled, which keeps widget tests working.
+- **`volume_utils.dart`**: `calcSetVolume()` — the single source of truth for set volume (adds user bodyweight for bodyweight exercises).
 
-### 11. `compile_check.dart`
-A scratch file used to verify that third-party packages (e.g. `figma_squircle`) compile correctly. Not part of the app logic — safe to ignore.
+### 11. `services/`
+- **`notification_service.dart`**: Singleton wrapping `flutter_local_notifications`; fires the rest-timer-complete notification. Initialized in `main()`.
+- **`export_service.dart`**: Builds CSV/JSON from workout history and hands it to the native share sheet.
+
+### 12. `test/`
+- `workout_manager_test.dart`, `history_tile_test.dart`, `widget_test.dart` (bottom nav). Run with `flutter test`. Coverage is thin — see Known Issues in `PROJECT_STATE.md`.
 
 ---
 
@@ -151,5 +163,5 @@ Routines are stored in the `Routines` and `RoutineExercises` tables. Users can c
 - **Adding a new UI screen:** Create it in `/screens`, add its route to `app_router.dart`, navigate with `GoRouter.of(context).push('/your_route')`.
 - **Altering the database schema:** Update table definitions in `database.dart`, then run `dart run build_runner build` to regenerate `database.g.dart`.
 - **Adding a new workout metric or rule:** Modify `workout_manager.dart` — it is the centralized brain for all active workout logic.
-- **Adding a stats insight widget:** Build it on top of `insight_card.dart` and place it in `stats_tab.dart`.
+- **Adding a stats insight widget:** Put the maths in `stats_utils.dart` (tested), build the widget on `insight_card.dart`, and add it to `stats_tab._buildCards`. Never add kg and seconds together.
 - **Styling new components:** Always use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension from `main.dart` to support dark/light mode seamlessly.

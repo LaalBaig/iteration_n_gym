@@ -1,12 +1,63 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/datamodel/exercise.dart';
+import 'package:gym_app_winter/services/workout_draft_store.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
-import 'package:intl/intl.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// What adding an exercise to the workout would change in the `Exercises`
+/// catalog. Deferred until the workout is saved and applied only for
+/// exercises that actually got logged sets, so browsing/adding/removing never
+/// leaves unlogged rows behind (or destroys history, for [recreate]).
+enum PendingCatalogKind {
+  /// Not in the catalog yet — insert it with its muscle groups.
+  create,
+
+  /// Soft-deleted — bring the existing row (and its history) back.
+  restore,
+
+  /// Soft-deleted, user chose "Start New" — permanently delete the old row
+  /// (relabelling its history "(Deleted)") then insert a fresh one.
+  recreate,
+}
+
+class PendingCatalogEntry {
+  final PendingCatalogKind kind;
+  final String exerciseId;
+  final List<String> muscles;
+
+  /// For [PendingCatalogKind.recreate]: name of the row being replaced.
+  final String? replacedName;
+
+  const PendingCatalogEntry({
+    required this.kind,
+    required this.exerciseId,
+    this.muscles = const [],
+    this.replacedName,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'kind': kind.name,
+        'exerciseId': exerciseId,
+        'muscles': muscles,
+        'replacedName': replacedName,
+      };
+
+  factory PendingCatalogEntry.fromMap(Map<String, dynamic> map) =>
+      PendingCatalogEntry(
+        kind: PendingCatalogKind.values.byName(map['kind'] as String),
+        exerciseId: map['exerciseId'] as String,
+        muscles: List<String>.from(map['muscles'] as List? ?? const []),
+        replacedName: map['replacedName'] as String?,
+      );
+}
 
 class WorkoutManager extends ChangeNotifier {
   static final WorkoutManager _instance = WorkoutManager._internal();
@@ -16,7 +67,6 @@ class WorkoutManager extends ChangeNotifier {
   bool _isActive = false;
   bool _isMinimized = false;
   DateTime? _startTime;
-  int _elapsedSeconds = 0;
   String _currentExerciseName = "No exercise";
   int _setsCount = 0;
   Timer? _timer;
@@ -34,12 +84,23 @@ class WorkoutManager extends ChangeNotifier {
   final List<String> _newlyCreatedExerciseIds = [];
   final List<String> _restoredExerciseIds = [];
 
+  // Catalog changes for exercises added this session, keyed by exercise name.
+  final Map<String, PendingCatalogEntry> _pendingCatalog = {};
+
   double? _bodyweightKg;
+
+  Timer? _draftSaveDebounce;
+  AppLifecycleListener? _lifecycleListener;
 
   bool get isActive => _isActive;
   bool get isMinimized => _isMinimized;
   DateTime? get startTime => _startTime;
-  int get elapsedSeconds => _elapsedSeconds;
+  // Derived from the wall clock rather than counted per tick: iOS suspends
+  // Dart timers while the app is backgrounded, so a counter would under-count.
+  int get elapsedSeconds {
+    if (!_isActive || _startTime == null) return 0;
+    return DateTime.now().difference(_startTime!).inSeconds;
+  }
   String get currentExerciseName => _currentExerciseName;
   int get setsCount => _setsCount;
   List<Exercise> get activeExercises => _activeExercises;
@@ -49,43 +110,42 @@ class WorkoutManager extends ChangeNotifier {
   void trackNewlyCreatedExercise(String id) {
     if (!_newlyCreatedExerciseIds.contains(id)) {
       _newlyCreatedExerciseIds.add(id);
+      _scheduleDraftSave();
     }
   }
 
   void trackRestoredExercise(String id) {
     if (!_restoredExerciseIds.contains(id)) {
       _restoredExerciseIds.add(id);
+      _scheduleDraftSave();
     }
   }
 
-  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) {
-    final isCompleted = ((set['isCompleted'] as int?) ?? 0) == 1;
-    if (isCompleted) return true;
+  void registerPendingCatalogEntry(String exerciseName, PendingCatalogEntry entry) {
+    _pendingCatalog[exerciseName] = entry;
+    _scheduleDraftSave();
+  }
 
-    final weight = (set['weight'] as int?) ?? 0;
-    final reps = (set['reps'] as int?) ?? 0;
-    final time = (set['time'] as int?) ?? 0;
+  PendingCatalogEntry? pendingCatalogEntryFor(String exerciseName) =>
+      _pendingCatalog[exerciseName];
 
-    final exercise = _activeExercises.firstWhere(
-      (e) => e.name == exerciseName,
-      orElse: () => Exercise(id: '', name: '', lastLog: '', category: ''),
-    );
+  /// A set is saved when it holds valid values for its exercise type,
+  /// ticked or not — the tick marks progress and starts the rest timer, but
+  /// filled-in sets the user forgot to tick still count. Empty rows (or a
+  /// ticked set that was later cleared) never write zeros.
+  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) =>
+      _hasSetValues(exerciseName, set);
 
-    if (exercise.id.isNotEmpty) {
-      final tType = exercise.trackingType?.toLowerCase();
-      final eType = exercise.exerciseType?.toLowerCase();
-      final cat = exercise.category.toLowerCase();
-
-      if (tType == 'time based' || tType == 'timed' || cat == 'timed' || cat == 'cardio') {
-        return time > 0 || weight > 0;
-      } else if (eType == 'bodyweight' || cat == 'bodyweight') {
-        return reps > 0;
-      } else {
-        return weight > 0 && reps > 0;
-      }
-    }
-
-    return weight > 0 && reps > 0;
+  bool _hasSetValues(String exerciseName, Map<String, dynamic> set) {
+    final exercise = _activeExercises.where((e) => e.name == exerciseName).firstOrNull;
+    final variant = exercise == null
+        ? LogSetCardVariant.weighted
+        : variantFor(
+            trackingType: exercise.trackingType,
+            exerciseType: exercise.exerciseType,
+            category: exercise.category,
+          );
+    return setHasValues(variant, set);
   }
 
   int get completedSetsCount {
@@ -130,10 +190,161 @@ class WorkoutManager extends ChangeNotifier {
   }
 
   String get formattedDuration {
-    if (_elapsedSeconds < 60) return "${_elapsedSeconds}s";
-    final minutes = _elapsedSeconds ~/ 60;
-    final seconds = _elapsedSeconds % 60;
+    final elapsed = elapsedSeconds;
+    if (elapsed < 60) return "${elapsed}s";
+    if (elapsed >= 3600) return "${elapsed ~/ 3600}h ${(elapsed % 3600) ~/ 60}m";
+    final minutes = elapsed ~/ 60;
+    final seconds = elapsed % 60;
     return "${minutes}m ${seconds}s";
+  }
+
+  /// Corrects when the session started (e.g. the user forgot to start it).
+  /// Clamped to now so the duration can't go negative.
+  void setStartTime(DateTime start) {
+    if (!_isActive) return;
+    final now = DateTime.now();
+    _startTime = start.isAfter(now) ? now : start;
+    _changed();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Draft persistence — the session lives in memory, so it is mirrored to a
+  // JSON file on every change and restored on launch if the app was killed.
+  // ---------------------------------------------------------------------------
+
+  static const _draftVersion = 1;
+
+  /// Persist + notify. Used by every state mutation; the 1 s duration tick
+  /// calls notifyListeners() directly since elapsed time derives from
+  /// [_startTime] and needs no saving.
+  void _changed() {
+    _scheduleDraftSave();
+    notifyListeners();
+  }
+
+  void _scheduleDraftSave() {
+    if (!_isActive) return;
+    _ensureLifecycleListener();
+    _draftSaveDebounce?.cancel();
+    _draftSaveDebounce = Timer(const Duration(milliseconds: 300), flushDraft);
+  }
+
+  void _ensureLifecycleListener() {
+    // Flush immediately when backgrounded: iOS may kill a suspended app
+    // without warning, so a pending debounce might never fire.
+    _lifecycleListener ??= AppLifecycleListener(
+      onInactive: flushDraft,
+      onPause: flushDraft,
+    );
+  }
+
+  /// Writes the current session to disk now, cancelling any pending debounce.
+  Future<void> flushDraft() {
+    _draftSaveDebounce?.cancel();
+    _draftSaveDebounce = null;
+    if (!_isActive) return Future.value();
+    return WorkoutDraftStore().save(toDraftJson());
+  }
+
+  /// Called once a session is finished or discarded: drops the draft and
+  /// notifies without re-saving.
+  void _endSession() {
+    _draftSaveDebounce?.cancel();
+    _draftSaveDebounce = null;
+    WorkoutDraftStore().clear();
+    notifyListeners();
+  }
+
+  Map<String, dynamic> toDraftJson() => {
+        'version': _draftVersion,
+        'startTime': _startTime?.millisecondsSinceEpoch,
+        'currentExerciseName': _currentExerciseName,
+        'setsCount': _setsCount,
+        'activeExercises': _activeExercises.map((e) => e.toMap()).toList(),
+        'workoutLogs': _workoutLogs,
+        'exerciseNotes': _exerciseNotes,
+        'newlyCreatedExerciseIds': _newlyCreatedExerciseIds,
+        'restoredExerciseIds': _restoredExerciseIds,
+        'pendingCatalog':
+            _pendingCatalog.map((name, entry) => MapEntry(name, entry.toMap())),
+      };
+
+  /// Rebuilds a session from [toDraftJson] output. The restored workout comes
+  /// back minimized, so the minimized bar acts as the "resume" affordance.
+  /// Returns false (leaving state untouched) if the draft is unusable.
+  bool restoreFromDraft(Map<String, dynamic> draft) {
+    if (_isActive) return false;
+    final startMs = draft['startTime'] as int?;
+    if (draft['version'] != _draftVersion || startMs == null) return false;
+
+    try {
+      final exercises = (draft['activeExercises'] as List)
+          .map((e) => Exercise.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      final logs = (draft['workoutLogs'] as Map).map(
+        (name, sets) => MapEntry(
+          name as String,
+          (sets as List).map((s) => Map<String, dynamic>.from(s as Map)).toList(),
+        ),
+      );
+
+      _activeExercises
+        ..clear()
+        ..addAll(exercises);
+      _workoutLogs
+        ..clear()
+        ..addAll(logs);
+      _exerciseNotes
+        ..clear()
+        ..addAll(Map<String, String>.from(draft['exerciseNotes'] as Map));
+      _newlyCreatedExerciseIds
+        ..clear()
+        ..addAll(List<String>.from(draft['newlyCreatedExerciseIds'] as List));
+      _restoredExerciseIds
+        ..clear()
+        ..addAll(List<String>.from(draft['restoredExerciseIds'] as List));
+      _pendingCatalog
+        ..clear()
+        ..addAll(((draft['pendingCatalog'] as Map?) ?? const {}).map(
+          (name, entry) => MapEntry(
+            name as String,
+            PendingCatalogEntry.fromMap(Map<String, dynamic>.from(entry as Map)),
+          ),
+        ));
+    } catch (e) {
+      debugPrint('Workout draft malformed, ignoring: $e');
+      return false;
+    }
+
+    _startTime = DateTime.fromMillisecondsSinceEpoch(startMs);
+    _currentExerciseName = (draft['currentExerciseName'] as String?) ?? "No exercise";
+    _setsCount = (draft['setsCount'] as int?) ?? 0;
+    _isActive = true;
+    _isMinimized = true;
+    _beginSessionTimers();
+    notifyListeners();
+    return true;
+  }
+
+  /// Restores a draft left behind by a killed app, if there is one.
+  Future<bool> restoreDraft() async {
+    final draft = await WorkoutDraftStore().load();
+    if (draft == null) return false;
+    final restored = restoreFromDraft(draft);
+    if (!restored) await WorkoutDraftStore().clear();
+    return restored;
+  }
+
+  void _beginSessionTimers() {
+    SharedPreferences.getInstance().then((prefs) {
+      _bodyweightKg = prefs.getDouble('userBodyweightKg');
+    });
+
+    _timer?.cancel();
+    // Ticks only to repaint the duration display.
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      notifyListeners();
+    });
   }
 
   void startWorkout() {
@@ -141,7 +352,6 @@ class WorkoutManager extends ChangeNotifier {
     _isActive = true;
     _isMinimized = false;
     _startTime = DateTime.now();
-    _elapsedSeconds = 0;
     _currentExerciseName = "No exercise";
     _setsCount = 0;
     _workoutLogs.clear();
@@ -149,30 +359,23 @@ class WorkoutManager extends ChangeNotifier {
     _activeExercises.clear();
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
+    _pendingCatalog.clear();
 
-    SharedPreferences.getInstance().then((prefs) {
-      _bodyweightKg = prefs.getDouble('userBodyweightKg');
-    });
-
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _elapsedSeconds++;
-      notifyListeners();
-    });
-    notifyListeners();
+    _beginSessionTimers();
+    _changed();
   }
 
   void addExercise(Exercise exercise) {
     if (!_activeExercises.any((e) => e.name == exercise.name)) {
       _activeExercises.add(exercise);
       _currentExerciseName = exercise.name;
-      notifyListeners();
+      _changed();
     }
   }
 
   void addLogsForExercise(String exerciseName, List<Map<String, dynamic>> sets) {
     _workoutLogs[exerciseName] = sets;
-    notifyListeners();
+    _changed();
   }
 
   List<Map<String, dynamic>>? getLogsForExercise(String exerciseName) {
@@ -181,6 +384,7 @@ class WorkoutManager extends ChangeNotifier {
 
   void setNoteForExercise(String exerciseName, String note) {
     _exerciseNotes[exerciseName] = note;
+    _scheduleDraftSave();
   }
 
   String getNoteForExercise(String exerciseName) {
@@ -189,32 +393,32 @@ class WorkoutManager extends ChangeNotifier {
 
   void minimize() {
     _isMinimized = true;
-    notifyListeners();
+    _changed();
   }
 
   void maximize() {
     _isMinimized = false;
-    notifyListeners();
+    _changed();
   }
 
   void updateExercise(String name) {
     _currentExerciseName = name;
-    notifyListeners();
+    _changed();
   }
 
   void updateSets(int count) {
     _setsCount = count;
-    notifyListeners();
+    _changed();
   }
 
   void incrementSet() {
     _setsCount++;
-    notifyListeners();
+    _changed();
   }
 
   void decrementSet() {
     if (_setsCount > 0) _setsCount--;
-    notifyListeners();
+    _changed();
   }
 
   void removeExercise(String exerciseName) {
@@ -225,10 +429,11 @@ class WorkoutManager extends ChangeNotifier {
       _workoutLogs.remove(exerciseName);
     }
     _exerciseNotes.remove(exerciseName);
+    _pendingCatalog.remove(exerciseName);
     if (_currentExerciseName == exerciseName) {
       _currentExerciseName = _activeExercises.isNotEmpty ? _activeExercises.last.name : "No exercise";
     }
-    notifyListeners();
+    _changed();
   }
 
   void replaceExercise(String oldName, Exercise newExercise) {
@@ -242,10 +447,11 @@ class WorkoutManager extends ChangeNotifier {
     if (_exerciseNotes.containsKey(oldName)) {
       _exerciseNotes[newExercise.name] = _exerciseNotes.remove(oldName)!;
     }
+    _pendingCatalog.remove(oldName);
     if (_currentExerciseName == oldName) {
       _currentExerciseName = newExercise.name;
     }
-    notifyListeners();
+    _changed();
   }
 
   void reorderExercises(int oldIndex, int newIndex) {
@@ -254,7 +460,7 @@ class WorkoutManager extends ChangeNotifier {
     }
     final Exercise exercise = _activeExercises.removeAt(oldIndex);
     _activeExercises.insert(newIndex, exercise);
-    notifyListeners();
+    _changed();
   }
 
   Future<String> finishWorkout({
@@ -280,7 +486,7 @@ class WorkoutManager extends ChangeNotifier {
       ),
     );
 
-    final formattedDate = DateFormat('d MMM h:mm a').format(end);
+    final formattedDate = AppDatabase.formatLastLog(end);
 
     // Save all logs
     final keys = exerciseOrder ?? _workoutLogs.keys.toList();
@@ -291,59 +497,26 @@ class WorkoutManager extends ChangeNotifier {
       final completedSets = sets.where((s) => _isSetLogged(exerciseName, s)).toList();
       if (completedSets.isEmpty) continue;
 
+      // Catalog first, so the logs can be linked to the row's id. A
+      // "recreate" detaches the old row's history before its new row exists.
+      final pending = _pendingCatalog[exerciseName];
+      if (pending != null) {
+        await _applyPendingCatalogEntry(exerciseName, pending);
+      }
+      final exerciseId = await _upsertCatalogRow(exerciseName, formattedDate);
+
       final exerciseNote = _exerciseNotes[exerciseName];
-      // Save completed sets
       for (int i = 0; i < completedSets.length; i++) {
         await db.insertExerciseLog(
           ExerciseLogsCompanion.insert(
             workoutId: workoutId,
+            exerciseId: Value(exerciseId),
             exerciseName: exerciseName,
             setNumber: i + 1,
             weight: ((completedSets[i]['weight'] as int?) ?? 0).toDouble(),
             reps: (completedSets[i]['reps'] as int?) ?? 0,
             time: completedSets[i].containsKey('time') ? Value(completedSets[i]['time'] as int?) : const Value.absent(),
             notes: i == 0 ? Value(exerciseNote?.isNotEmpty == true ? exerciseNote : null) : const Value.absent(),
-          ),
-        );
-      }
-
-      // Add/update exercise in individual exercise database
-      final existingList = await (db.select(db.exercises)..where((t) => t.name.equals(exerciseName))).get();
-      final existing = existingList.isEmpty 
-          ? null 
-          : existingList.firstWhere((e) => !e.isDeleted, orElse: () => existingList.first);
-      if (existing != null) {
-        await db.addExercise(
-          ExercisesCompanion(
-            id: Value(existing.id),
-            name: Value(existing.name),
-            category: Value(existing.category),
-            lastLog: Value(formattedDate),
-            exerciseType: Value(existing.exerciseType),
-            trackingType: Value(existing.trackingType),
-            isDeleted: Value(existing.isDeleted),
-          ),
-        );
-      } else {
-        // Get active exercise metadata
-        final activeEx = _activeExercises.firstWhere(
-          (e) => e.name == exerciseName,
-          orElse: () => Exercise(
-            id: '${DateTime.now().millisecondsSinceEpoch}_${exerciseName.hashCode}',
-            name: exerciseName,
-            category: 'Other',
-            lastLog: '',
-          ),
-        );
-        await db.addExercise(
-          ExercisesCompanion(
-            id: Value(activeEx.id),
-            name: Value(activeEx.name),
-            category: Value(activeEx.category),
-            lastLog: Value(formattedDate),
-            exerciseType: Value(activeEx.exerciseType),
-            trackingType: Value(activeEx.trackingType),
-            isDeleted: const Value(false),
           ),
         );
       }
@@ -388,10 +561,116 @@ class WorkoutManager extends ChangeNotifier {
     _activeExercises.clear();
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
+    _pendingCatalog.clear();
     _timer?.cancel();
-    notifyListeners();
+    _endSession();
 
     return workoutId;
+  }
+
+  /// Records [exerciseName] as logged in the catalog (creating its row if
+  /// none exists) and returns the row id its logs should link to.
+  Future<String> _upsertCatalogRow(String exerciseName, String formattedDate) async {
+    final db = DatabaseService().db;
+    final existingList = await (db.select(db.exercises)..where((t) => t.name.equals(exerciseName))).get();
+    final existing = existingList.isEmpty 
+        ? null 
+        : existingList.firstWhere((e) => !e.isDeleted, orElse: () => existingList.first);
+    if (existing != null) {
+      // Backfill exerciseType/trackingType from the active session's exercise
+      // if the stored row predates that metadata (e.g. logged before the
+      // bodyweight-volume feature existed and never updated since).
+      final activeEx = _activeExercises.firstWhere(
+        (e) => e.name == exerciseName,
+        orElse: () => Exercise(id: '', name: '', lastLog: '', category: ''),
+      );
+      await db.addExercise(
+        ExercisesCompanion(
+          id: Value(existing.id),
+          name: Value(existing.name),
+          category: Value(existing.category),
+          lastLog: Value(formattedDate),
+          exerciseType: Value(existing.exerciseType ?? activeEx.exerciseType),
+          trackingType: Value(existing.trackingType ?? activeEx.trackingType),
+          isDeleted: Value(existing.isDeleted),
+        ),
+      );
+      return existing.id;
+    } else {
+      // Get active exercise metadata
+      final activeEx = _activeExercises.firstWhere(
+        (e) => e.name == exerciseName,
+        orElse: () => Exercise(
+          id: '${DateTime.now().millisecondsSinceEpoch}_${exerciseName.hashCode}',
+          name: exerciseName,
+          category: 'Other',
+          lastLog: '',
+        ),
+      );
+      // e.g. started from a routine: fill muscle groups from the catalog
+      // so the exercise counts toward muscle stats.
+      final muscles = (await _catalogMusclesByName())[exerciseName] ?? const [];
+      await db.addExerciseWithMuscles(
+        ExercisesCompanion(
+          id: Value(activeEx.id),
+          name: Value(activeEx.name),
+          category: Value(activeEx.category),
+          lastLog: Value(formattedDate),
+          exerciseType: Value(activeEx.exerciseType),
+          trackingType: Value(activeEx.trackingType),
+          isDeleted: const Value(false),
+        ),
+        muscles,
+      );
+      return activeEx.id;
+    }
+  }
+
+  Future<void> _applyPendingCatalogEntry(String exerciseName, PendingCatalogEntry entry) async {
+    final db = DatabaseService().db;
+    switch (entry.kind) {
+      case PendingCatalogKind.restore:
+        await db.restoreExercise(entry.exerciseId);
+        return;
+      case PendingCatalogKind.recreate:
+        await db.deleteExercisePermanently(entry.exerciseId, entry.replacedName ?? exerciseName);
+        break;
+      case PendingCatalogKind.create:
+        break;
+    }
+    final activeEx = _activeExercises.firstWhere(
+      (e) => e.name == exerciseName,
+      orElse: () => Exercise(id: entry.exerciseId, name: exerciseName, lastLog: '', category: 'Other'),
+    );
+    await db.addExerciseWithMuscles(
+      ExercisesCompanion(
+        id: Value(entry.exerciseId),
+        name: Value(exerciseName),
+        category: Value(activeEx.category),
+        lastLog: const Value(''),
+        exerciseType: Value(activeEx.exerciseType),
+        trackingType: Value(activeEx.trackingType),
+      ),
+      entry.muscles,
+    );
+  }
+
+  static Map<String, List<String>>? _catalogMusclesCache;
+
+  static Future<Map<String, List<String>>> _catalogMusclesByName() async {
+    if (_catalogMusclesCache != null) return _catalogMusclesCache!;
+    try {
+      final List<dynamic> jsonList =
+          jsonDecode(await rootBundle.loadString('assets/exercises.json'));
+      _catalogMusclesCache = {
+        for (final e in jsonList)
+          e['name'] as String: List<String>.from(e['muscles'] ?? const []),
+      };
+    } catch (e) {
+      debugPrint('Loading catalog muscles failed: $e');
+      _catalogMusclesCache = {};
+    }
+    return _catalogMusclesCache!;
   }
 
   Future<void> discardWorkout() async {
@@ -428,8 +707,9 @@ class WorkoutManager extends ChangeNotifier {
     _activeExercises.clear();
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
+    _pendingCatalog.clear();
     _timer?.cancel();
-    notifyListeners();
+    _endSession();
   }
 }
 

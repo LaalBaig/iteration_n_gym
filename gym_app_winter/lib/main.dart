@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gym_app_winter/navigation/app_router.dart';
@@ -7,18 +10,52 @@ import 'package:gym_app_winter/palette/color_scheme.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/theme/app_theme.dart';
 import 'package:gym_app_winter/services/notification_service.dart';
+import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/display_name.dart';
 
-final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService().initialize();
   final prefs = await SharedPreferences.getInstance();
+  Bodyweight.loadFrom(prefs);
+  DisplayName.loadFrom(prefs);
   final isDark = prefs.getBool('isDarkTheme');
   final initialTheme = isDark == null
       ? ThemeMode.system
       : (isDark ? ThemeMode.dark : ThemeMode.light);
   runApp(MyApp(initialThemeMode: initialTheme));
+
+  // Notification setup can involve a system permission dialog; doing this
+  // after runApp() avoids blocking the first frame on it.
+  NotificationService().initialize().catchError((e) {
+    debugPrint('Notification initialization failed: $e');
+  });
+
+  _backfillExerciseMetadata().catchError((e) {
+    debugPrint('Exercise metadata backfill failed: $e');
+  });
+
+  // Repairs "last logged" dates left stale by workouts deleted before this
+  // was kept in sync.
+  DatabaseService().db.refreshLastLogs().catchError((e) {
+    debugPrint('Refreshing last-logged dates failed: $e');
+  });
+}
+
+Future<void> _backfillExerciseMetadata() async {
+  final jsonString = await rootBundle.loadString('assets/exercises.json');
+  final List<dynamic> jsonList = jsonDecode(jsonString);
+  final catalogByName = <String, ({String? exerciseType, String? trackingType})>{
+    for (final entry in jsonList)
+      entry['name'] as String: (
+        exerciseType: entry['exerciseType'] as String?,
+        trackingType: entry['trackingType'] as String?,
+      ),
+  };
+  await DatabaseService().db.backfillExerciseMetadata(catalogByName);
 }
 
 class MyApp extends StatefulWidget {
@@ -26,7 +63,8 @@ class MyApp extends StatefulWidget {
 
   final ThemeMode initialThemeMode;
 
-  static _MyAppState of(BuildContext context) => context.findAncestorStateOfType<_MyAppState>()!;
+  static _MyAppState of(BuildContext context) =>
+      context.findAncestorStateOfType<_MyAppState>()!;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -48,15 +86,15 @@ class _MyAppState extends State<MyApp> {
       _themeMode = isDark ? ThemeMode.dark : ThemeMode.light;
     });
   }
-  
+
   final _appRouter = AppRouter();
-  
+
   @override
   Widget build(BuildContext context) {
     ResponsiveHelper.init(context);
     return MaterialApp.router(
-        scaffoldMessengerKey: scaffoldMessengerKey,
-        title: "Fitness App",
+      scaffoldMessengerKey: scaffoldMessengerKey,
+      title: "Fitness App",
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
       theme: ThemeData(
@@ -134,7 +172,7 @@ class _MyAppState extends State<MyApp> {
       builder: (context, child) {
         final mediaQueryData = MediaQuery.of(context);
         final clampedTextScaler = TextScaler.linear(
-          mediaQueryData.textScaler.scale(1).clamp(0.85, 1.15)
+          mediaQueryData.textScaler.scale(1).clamp(0.85, 1.15),
         );
         return MediaQuery(
           data: mediaQueryData.copyWith(textScaler: clampedTextScaler),

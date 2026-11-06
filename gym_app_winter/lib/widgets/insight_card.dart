@@ -11,12 +11,16 @@ class InsightCard extends StatelessWidget {
   final String? subtitle;
   final Widget child;
 
+  /// Optional header action, e.g. a help button.
+  final Widget? trailing;
+
   const InsightCard({
     super.key,
     required this.title,
     required this.icon,
     required this.child,
     this.subtitle,
+    this.trailing,
   });
 
   @override
@@ -69,6 +73,7 @@ class InsightCard extends StatelessWidget {
                   ],
                 ),
               ),
+              ?trailing,
             ],
           ),
           SizedBox(height: ResponsiveHelper.h(20)),

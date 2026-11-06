@@ -936,6 +936,17 @@ class $ExerciseLogsTable extends ExerciseLogs
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _exerciseIdMeta = const VerificationMeta(
+    'exerciseId',
+  );
+  @override
+  late final GeneratedColumn<String> exerciseId = GeneratedColumn<String>(
+    'exercise_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _exerciseNameMeta = const VerificationMeta(
     'exerciseName',
   );
@@ -998,6 +1009,7 @@ class $ExerciseLogsTable extends ExerciseLogs
   List<GeneratedColumn> get $columns => [
     id,
     workoutId,
+    exerciseId,
     exerciseName,
     setNumber,
     weight,
@@ -1027,6 +1039,12 @@ class $ExerciseLogsTable extends ExerciseLogs
       );
     } else if (isInserting) {
       context.missing(_workoutIdMeta);
+    }
+    if (data.containsKey('exercise_id')) {
+      context.handle(
+        _exerciseIdMeta,
+        exerciseId.isAcceptableOrUnknown(data['exercise_id']!, _exerciseIdMeta),
+      );
     }
     if (data.containsKey('exercise_name')) {
       context.handle(
@@ -1092,6 +1110,10 @@ class $ExerciseLogsTable extends ExerciseLogs
         DriftSqlType.string,
         data['${effectivePrefix}workout_id'],
       )!,
+      exerciseId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exercise_id'],
+      ),
       exerciseName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}exercise_name'],
@@ -1128,6 +1150,14 @@ class $ExerciseLogsTable extends ExerciseLogs
 class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
   final int id;
   final String workoutId;
+
+  /// The `Exercises` row this set belongs to. Null once that exercise is
+  /// permanently deleted (or for legacy logs no row ever matched). Not a
+  /// declared FK, because rows get deleted while their history stays.
+  final String? exerciseId;
+
+  /// Display name at the time of logging. Still used to label history
+  /// whose exercise is gone (relabelled "[Name] (Deleted)").
   final String exerciseName;
   final int setNumber;
   final double weight;
@@ -1137,6 +1167,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
   const ExerciseLog({
     required this.id,
     required this.workoutId,
+    this.exerciseId,
     required this.exerciseName,
     required this.setNumber,
     required this.weight,
@@ -1149,6 +1180,9 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['workout_id'] = Variable<String>(workoutId);
+    if (!nullToAbsent || exerciseId != null) {
+      map['exercise_id'] = Variable<String>(exerciseId);
+    }
     map['exercise_name'] = Variable<String>(exerciseName);
     map['set_number'] = Variable<int>(setNumber);
     map['weight'] = Variable<double>(weight);
@@ -1166,6 +1200,9 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     return ExerciseLogsCompanion(
       id: Value(id),
       workoutId: Value(workoutId),
+      exerciseId: exerciseId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(exerciseId),
       exerciseName: Value(exerciseName),
       setNumber: Value(setNumber),
       weight: Value(weight),
@@ -1185,6 +1222,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     return ExerciseLog(
       id: serializer.fromJson<int>(json['id']),
       workoutId: serializer.fromJson<String>(json['workoutId']),
+      exerciseId: serializer.fromJson<String?>(json['exerciseId']),
       exerciseName: serializer.fromJson<String>(json['exerciseName']),
       setNumber: serializer.fromJson<int>(json['setNumber']),
       weight: serializer.fromJson<double>(json['weight']),
@@ -1199,6 +1237,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'workoutId': serializer.toJson<String>(workoutId),
+      'exerciseId': serializer.toJson<String?>(exerciseId),
       'exerciseName': serializer.toJson<String>(exerciseName),
       'setNumber': serializer.toJson<int>(setNumber),
       'weight': serializer.toJson<double>(weight),
@@ -1211,6 +1250,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
   ExerciseLog copyWith({
     int? id,
     String? workoutId,
+    Value<String?> exerciseId = const Value.absent(),
     String? exerciseName,
     int? setNumber,
     double? weight,
@@ -1220,6 +1260,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
   }) => ExerciseLog(
     id: id ?? this.id,
     workoutId: workoutId ?? this.workoutId,
+    exerciseId: exerciseId.present ? exerciseId.value : this.exerciseId,
     exerciseName: exerciseName ?? this.exerciseName,
     setNumber: setNumber ?? this.setNumber,
     weight: weight ?? this.weight,
@@ -1231,6 +1272,9 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     return ExerciseLog(
       id: data.id.present ? data.id.value : this.id,
       workoutId: data.workoutId.present ? data.workoutId.value : this.workoutId,
+      exerciseId: data.exerciseId.present
+          ? data.exerciseId.value
+          : this.exerciseId,
       exerciseName: data.exerciseName.present
           ? data.exerciseName.value
           : this.exerciseName,
@@ -1247,6 +1291,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     return (StringBuffer('ExerciseLog(')
           ..write('id: $id, ')
           ..write('workoutId: $workoutId, ')
+          ..write('exerciseId: $exerciseId, ')
           ..write('exerciseName: $exerciseName, ')
           ..write('setNumber: $setNumber, ')
           ..write('weight: $weight, ')
@@ -1261,6 +1306,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
   int get hashCode => Object.hash(
     id,
     workoutId,
+    exerciseId,
     exerciseName,
     setNumber,
     weight,
@@ -1274,6 +1320,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
       (other is ExerciseLog &&
           other.id == this.id &&
           other.workoutId == this.workoutId &&
+          other.exerciseId == this.exerciseId &&
           other.exerciseName == this.exerciseName &&
           other.setNumber == this.setNumber &&
           other.weight == this.weight &&
@@ -1285,6 +1332,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
 class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
   final Value<int> id;
   final Value<String> workoutId;
+  final Value<String?> exerciseId;
   final Value<String> exerciseName;
   final Value<int> setNumber;
   final Value<double> weight;
@@ -1294,6 +1342,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
   const ExerciseLogsCompanion({
     this.id = const Value.absent(),
     this.workoutId = const Value.absent(),
+    this.exerciseId = const Value.absent(),
     this.exerciseName = const Value.absent(),
     this.setNumber = const Value.absent(),
     this.weight = const Value.absent(),
@@ -1304,6 +1353,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
   ExerciseLogsCompanion.insert({
     this.id = const Value.absent(),
     required String workoutId,
+    this.exerciseId = const Value.absent(),
     required String exerciseName,
     required int setNumber,
     required double weight,
@@ -1318,6 +1368,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
   static Insertable<ExerciseLog> custom({
     Expression<int>? id,
     Expression<String>? workoutId,
+    Expression<String>? exerciseId,
     Expression<String>? exerciseName,
     Expression<int>? setNumber,
     Expression<double>? weight,
@@ -1328,6 +1379,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (workoutId != null) 'workout_id': workoutId,
+      if (exerciseId != null) 'exercise_id': exerciseId,
       if (exerciseName != null) 'exercise_name': exerciseName,
       if (setNumber != null) 'set_number': setNumber,
       if (weight != null) 'weight': weight,
@@ -1340,6 +1392,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
   ExerciseLogsCompanion copyWith({
     Value<int>? id,
     Value<String>? workoutId,
+    Value<String?>? exerciseId,
     Value<String>? exerciseName,
     Value<int>? setNumber,
     Value<double>? weight,
@@ -1350,6 +1403,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     return ExerciseLogsCompanion(
       id: id ?? this.id,
       workoutId: workoutId ?? this.workoutId,
+      exerciseId: exerciseId ?? this.exerciseId,
       exerciseName: exerciseName ?? this.exerciseName,
       setNumber: setNumber ?? this.setNumber,
       weight: weight ?? this.weight,
@@ -1367,6 +1421,9 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     }
     if (workoutId.present) {
       map['workout_id'] = Variable<String>(workoutId.value);
+    }
+    if (exerciseId.present) {
+      map['exercise_id'] = Variable<String>(exerciseId.value);
     }
     if (exerciseName.present) {
       map['exercise_name'] = Variable<String>(exerciseName.value);
@@ -1394,6 +1451,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     return (StringBuffer('ExerciseLogsCompanion(')
           ..write('id: $id, ')
           ..write('workoutId: $workoutId, ')
+          ..write('exerciseId: $exerciseId, ')
           ..write('exerciseName: $exerciseName, ')
           ..write('setNumber: $setNumber, ')
           ..write('weight: $weight, ')
@@ -3097,6 +3155,7 @@ typedef $$ExerciseLogsTableCreateCompanionBuilder =
     ExerciseLogsCompanion Function({
       Value<int> id,
       required String workoutId,
+      Value<String?> exerciseId,
       required String exerciseName,
       required int setNumber,
       required double weight,
@@ -3108,6 +3167,7 @@ typedef $$ExerciseLogsTableUpdateCompanionBuilder =
     ExerciseLogsCompanion Function({
       Value<int> id,
       Value<String> workoutId,
+      Value<String?> exerciseId,
       Value<String> exerciseName,
       Value<int> setNumber,
       Value<double> weight,
@@ -3132,6 +3192,11 @@ class $$ExerciseLogsTableFilterComposer
 
   ColumnFilters<String> get workoutId => $composableBuilder(
     column: $table.workoutId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get exerciseId => $composableBuilder(
+    column: $table.exerciseId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3185,6 +3250,11 @@ class $$ExerciseLogsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get exerciseId => $composableBuilder(
+    column: $table.exerciseId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get exerciseName => $composableBuilder(
     column: $table.exerciseName,
     builder: (column) => ColumnOrderings(column),
@@ -3230,6 +3300,11 @@ class $$ExerciseLogsTableAnnotationComposer
 
   GeneratedColumn<String> get workoutId =>
       $composableBuilder(column: $table.workoutId, builder: (column) => column);
+
+  GeneratedColumn<String> get exerciseId => $composableBuilder(
+    column: $table.exerciseId,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get exerciseName => $composableBuilder(
     column: $table.exerciseName,
@@ -3285,6 +3360,7 @@ class $$ExerciseLogsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<String> workoutId = const Value.absent(),
+                Value<String?> exerciseId = const Value.absent(),
                 Value<String> exerciseName = const Value.absent(),
                 Value<int> setNumber = const Value.absent(),
                 Value<double> weight = const Value.absent(),
@@ -3294,6 +3370,7 @@ class $$ExerciseLogsTableTableManager
               }) => ExerciseLogsCompanion(
                 id: id,
                 workoutId: workoutId,
+                exerciseId: exerciseId,
                 exerciseName: exerciseName,
                 setNumber: setNumber,
                 weight: weight,
@@ -3305,6 +3382,7 @@ class $$ExerciseLogsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 required String workoutId,
+                Value<String?> exerciseId = const Value.absent(),
                 required String exerciseName,
                 required int setNumber,
                 required double weight,
@@ -3314,6 +3392,7 @@ class $$ExerciseLogsTableTableManager
               }) => ExerciseLogsCompanion.insert(
                 id: id,
                 workoutId: workoutId,
+                exerciseId: exerciseId,
                 exerciseName: exerciseName,
                 setNumber: setNumber,
                 weight: weight,

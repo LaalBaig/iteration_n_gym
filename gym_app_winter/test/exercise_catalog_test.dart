@@ -1,0 +1,48 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
+
+/// Guards assets/exercises.json: the app and stats rely on these invariants.
+void main() {
+  final List<dynamic> catalog = jsonDecode(File('assets/exercises.json').readAsStringSync());
+  const categories = {'Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'Full Body'};
+
+  test('ids and names are unique', () {
+    final ids = catalog.map((e) => e['id']).toList();
+    final names = catalog.map((e) => (e['name'] as String).toLowerCase()).toList();
+    expect(ids.toSet(), hasLength(ids.length));
+    expect(names.toSet(), hasLength(names.length));
+  });
+
+  test('every entry is complete and fits the schema', () {
+    for (final e in catalog) {
+      final name = e['name'] as String;
+      expect(name.length, inInclusiveRange(1, 50), reason: name); // Exercises.name limit
+      expect(categories, contains(e['category']), reason: name);
+      expect(['Weighted', 'Bodyweight'], contains(e['exerciseType']), reason: name);
+      expect(['Reps', 'Time Based'], contains(e['trackingType']), reason: name);
+      expect(e['muscles'], isNotEmpty, reason: name);
+    }
+  });
+
+  test('cardio is always timed', () {
+    for (final e in catalog.where((e) => e['category'] == 'Cardio')) {
+      final variant = variantFor(
+        trackingType: e['trackingType'],
+        exerciseType: e['exerciseType'],
+        category: e['category'],
+      );
+      expect(variant, LogSetCardVariant.timed, reason: e['name']);
+    }
+  });
+
+  test('existing catalog ids are kept (history and routines refer to them)', () {
+    final ids = catalog.map((e) => e['id']).toSet();
+    for (final id in ['ex_bench_press', 'ex_squat', 'ex_deadlift', 'ex_plank', 'ex_running', 'ex_farmers_walk']) {
+      expect(ids, contains(id));
+    }
+  });
+}

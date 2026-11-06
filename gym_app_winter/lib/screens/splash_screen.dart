@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -46,8 +48,21 @@ class _SplashScreenState extends State<SplashScreen>
       if (!mounted) return;
       final prefs = await SharedPreferences.getInstance();
       final done = prefs.getBool('hasCompletedOnboarding') ?? false;
+      // Bring back a workout (and rest countdown) left running when the app
+      // was killed. Done here rather than in main() so the global minimized
+      // bar doesn't appear over the splash animation.
+      if (done) await _restoreInProgressSession();
       if (mounted) context.go(done ? '/' : '/onboarding');
     });
+  }
+
+  Future<void> _restoreInProgressSession() async {
+    try {
+      await WorkoutManager().restoreDraft();
+      await RestTimerNotifier().restore();
+    } catch (e) {
+      debugPrint('Restoring in-progress session failed: $e');
+    }
   }
 
   @override

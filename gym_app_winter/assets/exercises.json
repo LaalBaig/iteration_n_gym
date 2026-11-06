@@ -3,324 +3,920 @@
     "id": "ex_bench_press",
     "name": "Bench Press",
     "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Chest", "Triceps", "Front Delt"]
   },
   {
     "id": "ex_incline_bench_press",
     "name": "Incline Bench Press",
     "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Upper Chest", "Triceps", "Front Delt"]
   },
   {
     "id": "ex_decline_bench_press",
     "name": "Decline Bench Press",
     "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Lower Chest", "Triceps", "Front Delt"]
   },
   {
     "id": "ex_dumbbell_flyes",
     "name": "Dumbbell Flyes",
     "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Chest"]
   },
   {
     "id": "ex_push_ups",
     "name": "Push-Ups",
     "category": "Chest",
-    "muscles": ["Chest", "Triceps", "Front Delt"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Chest", "Triceps", "Front Delt"]
   },
   {
     "id": "ex_cable_crossover",
     "name": "Cable Crossover",
     "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Chest"]
+  },
+  {
+    "id": "ex_dumbbell_bench_press",
+    "name": "Dumbbell Bench Press",
+    "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Chest", "Triceps", "Front Delt"]
+  },
+  {
+    "id": "ex_incline_dumbbell_press",
+    "name": "Incline Dumbbell Press",
+    "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Upper Chest", "Front Delt", "Triceps"]
+  },
+  {
+    "id": "ex_machine_chest_press",
+    "name": "Machine Chest Press",
+    "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Chest", "Triceps", "Front Delt"]
+  },
+  {
+    "id": "ex_pec_deck",
+    "name": "Pec Deck",
+    "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Chest"]
+  },
+  {
+    "id": "ex_incline_cable_fly",
+    "name": "Incline Cable Fly",
+    "category": "Chest",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Upper Chest", "Front Delt"]
+  },
+  {
+    "id": "ex_diamond_push_ups",
+    "name": "Diamond Push-Ups",
+    "category": "Chest",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Triceps", "Chest", "Front Delt"]
   },
   {
     "id": "ex_deadlift",
     "name": "Deadlift",
     "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Hamstrings", "Glutes", "Lower Back", "Lats"]
   },
   {
     "id": "ex_pull_ups",
     "name": "Pull-Ups",
     "category": "Back",
-    "muscles": ["Lats", "Biceps", "Forearms"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Lats", "Biceps", "Forearms"]
   },
   {
     "id": "ex_chin_ups",
     "name": "Chin-Ups",
     "category": "Back",
-    "muscles": ["Lats", "Biceps"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Lats", "Biceps"]
   },
   {
     "id": "ex_barbell_row",
     "name": "Barbell Row",
     "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Lats", "Rhomboids", "Biceps"]
   },
   {
     "id": "ex_dumbbell_row",
     "name": "Dumbbell Row",
     "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Lats", "Rhomboids", "Biceps"]
   },
   {
     "id": "ex_lat_pulldown",
     "name": "Lat Pulldown",
     "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Lats", "Biceps"]
   },
   {
     "id": "ex_t_bar_row",
     "name": "T-Bar Row",
     "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Lats", "Rhomboids"]
+  },
+  {
+    "id": "ex_seated_cable_row",
+    "name": "Seated Cable Row",
+    "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Lats", "Rhomboids", "Biceps"]
+  },
+  {
+    "id": "ex_pendlay_row",
+    "name": "Pendlay Row",
+    "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Lats", "Rhomboids", "Lower Back"]
+  },
+  {
+    "id": "ex_chest_supported_row",
+    "name": "Chest-Supported Row",
+    "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Rhomboids", "Lats", "Rear Delt"]
+  },
+  {
+    "id": "ex_straight_arm_pulldown",
+    "name": "Straight-Arm Pulldown",
+    "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Lats"]
+  },
+  {
+    "id": "ex_inverted_row",
+    "name": "Inverted Row",
+    "category": "Back",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Rhomboids", "Lats", "Biceps"]
+  },
+  {
+    "id": "ex_rack_pull",
+    "name": "Rack Pull",
+    "category": "Back",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Lower Back", "Traps", "Glutes"]
+  },
+  {
+    "id": "ex_back_extension",
+    "name": "Back Extension",
+    "category": "Back",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Lower Back", "Glutes", "Hamstrings"]
   },
   {
     "id": "ex_squat",
     "name": "Squat",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Quads", "Glutes", "Adductors"]
   },
   {
     "id": "ex_front_squat",
     "name": "Front Squat",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Quads", "Glutes", "Core"]
   },
   {
     "id": "ex_leg_press",
     "name": "Leg Press",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Quads", "Glutes"]
   },
   {
     "id": "ex_lunges",
     "name": "Lunges",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Quads", "Glutes"]
   },
   {
     "id": "ex_bulgarian_split_squat",
     "name": "Bulgarian Split Squat",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Quads", "Glutes"]
   },
   {
     "id": "ex_leg_extension",
     "name": "Leg Extension",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Quads"]
   },
   {
     "id": "ex_leg_curl",
     "name": "Leg Curl",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Hamstrings"]
   },
   {
     "id": "ex_romanian_deadlift",
     "name": "Romanian Deadlift",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Hamstrings", "Glutes", "Lower Back"]
   },
   {
     "id": "ex_calf_raise",
     "name": "Calf Raise",
     "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Calves"]
+  },
+  {
+    "id": "ex_hack_squat",
+    "name": "Hack Squat",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes"]
+  },
+  {
+    "id": "ex_goblet_squat",
+    "name": "Goblet Squat",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes", "Core"]
+  },
+  {
+    "id": "ex_bodyweight_squat",
+    "name": "Bodyweight Squat",
+    "category": "Legs",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes"]
+  },
+  {
+    "id": "ex_sumo_deadlift",
+    "name": "Sumo Deadlift",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Glutes", "Hamstrings", "Adductors", "Lower Back"]
+  },
+  {
+    "id": "ex_hip_thrust",
+    "name": "Hip Thrust",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Glutes", "Hamstrings"]
+  },
+  {
+    "id": "ex_glute_bridge",
+    "name": "Glute Bridge",
+    "category": "Legs",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Glutes", "Hamstrings"]
+  },
+  {
+    "id": "ex_step_ups",
+    "name": "Step-Ups",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes"]
+  },
+  {
+    "id": "ex_walking_lunges",
+    "name": "Walking Lunges",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes", "Hamstrings"]
+  },
+  {
+    "id": "ex_good_morning",
+    "name": "Good Morning",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Hamstrings", "Lower Back", "Glutes"]
+  },
+  {
+    "id": "ex_nordic_hamstring_curl",
+    "name": "Nordic Hamstring Curl",
+    "category": "Legs",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Hamstrings"]
+  },
+  {
+    "id": "ex_seated_calf_raise",
+    "name": "Seated Calf Raise",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Calves"]
+  },
+  {
+    "id": "ex_hip_abduction_machine",
+    "name": "Hip Abduction Machine",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Glutes"]
+  },
+  {
+    "id": "ex_hip_adduction_machine",
+    "name": "Hip Adduction Machine",
+    "category": "Legs",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Adductors"]
+  },
+  {
+    "id": "ex_wall_sit",
+    "name": "Wall Sit",
+    "category": "Legs",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Quads", "Glutes"]
   },
   {
     "id": "ex_overhead_press",
     "name": "Overhead Press",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Front Delt", "Triceps"]
   },
   {
     "id": "ex_dumbbell_shoulder_press",
     "name": "Dumbbell Shoulder Press",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Front Delt", "Side Delt", "Triceps"]
   },
   {
     "id": "ex_lateral_raise",
     "name": "Lateral Raise",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Side Delt"]
   },
   {
     "id": "ex_front_raise",
     "name": "Front Raise",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Front Delt"]
   },
   {
     "id": "ex_reverse_pec_deck",
     "name": "Reverse Pec Deck",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Rear Delt"]
   },
   {
     "id": "ex_face_pull",
     "name": "Face Pull",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Rear Delt", "Rotator Cuff"]
   },
   {
     "id": "ex_shrugs",
     "name": "Shrugs",
     "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Traps"]
+  },
+  {
+    "id": "ex_arnold_press",
+    "name": "Arnold Press",
+    "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Front Delt", "Side Delt", "Triceps"]
+  },
+  {
+    "id": "ex_machine_shoulder_press",
+    "name": "Machine Shoulder Press",
+    "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Front Delt", "Triceps"]
+  },
+  {
+    "id": "ex_landmine_press",
+    "name": "Landmine Press",
+    "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Front Delt", "Upper Chest", "Triceps"]
+  },
+  {
+    "id": "ex_cable_lateral_raise",
+    "name": "Cable Lateral Raise",
+    "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Side Delt"]
+  },
+  {
+    "id": "ex_rear_delt_fly",
+    "name": "Rear Delt Fly",
+    "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Rear Delt", "Rhomboids"]
+  },
+  {
+    "id": "ex_upright_row",
+    "name": "Upright Row",
+    "category": "Shoulders",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Side Delt", "Traps"]
+  },
+  {
+    "id": "ex_pike_push_ups",
+    "name": "Pike Push-Ups",
+    "category": "Shoulders",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Front Delt", "Triceps"]
   },
   {
     "id": "ex_bicep_curls",
     "name": "Bicep Curls",
     "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Biceps"]
   },
   {
     "id": "ex_hammer_curls",
     "name": "Hammer Curls",
     "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Brachialis", "Forearms"]
   },
   {
     "id": "ex_preacher_curls",
     "name": "Preacher Curls",
     "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Biceps"]
   },
   {
     "id": "ex_tricep_extensions",
     "name": "Tricep Extensions",
     "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Triceps"]
   },
   {
     "id": "ex_tricep_pushdown",
     "name": "Tricep Pushdown",
     "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Triceps"]
   },
   {
     "id": "ex_skull_crushers",
     "name": "Skull Crushers",
     "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Triceps"]
   },
   {
     "id": "ex_dips",
     "name": "Dips",
     "category": "Arms",
-    "muscles": ["Triceps", "Chest", "Front Delt"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Triceps", "Chest", "Front Delt"]
+  },
+  {
+    "id": "ex_barbell_curl",
+    "name": "Barbell Curl",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Biceps", "Forearms"]
+  },
+  {
+    "id": "ex_incline_dumbbell_curl",
+    "name": "Incline Dumbbell Curl",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Biceps"]
+  },
+  {
+    "id": "ex_cable_curl",
+    "name": "Cable Curl",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Biceps"]
+  },
+  {
+    "id": "ex_concentration_curl",
+    "name": "Concentration Curl",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Biceps"]
+  },
+  {
+    "id": "ex_reverse_curl",
+    "name": "Reverse Curl",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Brachialis", "Forearms"]
+  },
+  {
+    "id": "ex_close_grip_bench_press",
+    "name": "Close-Grip Bench Press",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Triceps", "Chest", "Front Delt"]
+  },
+  {
+    "id": "ex_overhead_cable_extension",
+    "name": "Overhead Cable Extension",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Triceps"]
+  },
+  {
+    "id": "ex_dumbbell_kickbacks",
+    "name": "Dumbbell Kickbacks",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Triceps"]
+  },
+  {
+    "id": "ex_bench_dips",
+    "name": "Bench Dips",
+    "category": "Arms",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Triceps", "Front Delt"]
+  },
+  {
+    "id": "ex_wrist_curl",
+    "name": "Wrist Curl",
+    "category": "Arms",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Forearms"]
   },
   {
     "id": "ex_plank",
     "name": "Plank",
     "category": "Core",
-    "muscles": ["Core"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Time Based"
+    "trackingType": "Time Based",
+    "muscles": ["Core"]
   },
   {
     "id": "ex_crunches",
     "name": "Crunches",
     "category": "Core",
-    "muscles": ["Core"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Core"]
   },
   {
     "id": "ex_leg_raises",
     "name": "Leg Raises",
     "category": "Core",
-    "muscles": ["Core"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Core"]
   },
   {
     "id": "ex_russian_twists",
     "name": "Russian Twists",
     "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
     "muscles": ["Core", "Obliques"]
   },
   {
     "id": "ex_ab_wheel_rollout",
     "name": "Ab Wheel Rollout",
     "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Core"]
+  },
+  {
+    "id": "ex_hanging_leg_raise",
+    "name": "Hanging Leg Raise",
+    "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Core", "Obliques"]
+  },
+  {
+    "id": "ex_cable_crunch",
+    "name": "Cable Crunch",
+    "category": "Core",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Core"]
+  },
+  {
+    "id": "ex_bicycle_crunch",
+    "name": "Bicycle Crunch",
+    "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Core", "Obliques"]
+  },
+  {
+    "id": "ex_dead_bug",
+    "name": "Dead Bug",
+    "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Core"]
+  },
+  {
+    "id": "ex_mountain_climbers",
+    "name": "Mountain Climbers",
+    "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Reps",
+    "muscles": ["Core", "Cardio"]
+  },
+  {
+    "id": "ex_pallof_press",
+    "name": "Pallof Press",
+    "category": "Core",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Obliques", "Core"]
+  },
+  {
+    "id": "ex_side_plank",
+    "name": "Side Plank",
+    "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Obliques", "Core"]
+  },
+  {
+    "id": "ex_hollow_hold",
+    "name": "Hollow Hold",
+    "category": "Core",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
     "muscles": ["Core"]
   },
   {
     "id": "ex_running",
     "name": "Running",
     "category": "Cardio",
-    "muscles": ["Cardio"],
-    "trackingType": "Time Based"
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio"]
   },
   {
     "id": "ex_cycling",
     "name": "Cycling",
     "category": "Cardio",
-    "muscles": ["Cardio"],
-    "trackingType": "Time Based"
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio"]
   },
   {
     "id": "ex_rowing_machine",
     "name": "Rowing Machine",
     "category": "Cardio",
-    "muscles": ["Cardio", "Back", "Legs"],
-    "trackingType": "Time Based"
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Lats", "Quads"]
   },
   {
     "id": "ex_stairmaster",
     "name": "Stairmaster",
     "category": "Cardio",
-    "muscles": ["Cardio", "Legs"],
-    "trackingType": "Time Based"
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Quads", "Glutes"]
   },
   {
     "id": "ex_jump_rope",
     "name": "Jump Rope",
     "category": "Cardio",
-    "muscles": ["Cardio", "Calves"],
-    "trackingType": "Time Based"
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Calves"]
+  },
+  {
+    "id": "ex_walking",
+    "name": "Walking",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio"]
+  },
+  {
+    "id": "ex_incline_treadmill_walk",
+    "name": "Incline Treadmill Walk",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Glutes", "Calves"]
+  },
+  {
+    "id": "ex_elliptical",
+    "name": "Elliptical",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio"]
+  },
+  {
+    "id": "ex_swimming",
+    "name": "Swimming",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Lats"]
+  },
+  {
+    "id": "ex_assault_bike",
+    "name": "Assault Bike",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Quads"]
+  },
+  {
+    "id": "ex_sprints",
+    "name": "Sprints",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Hamstrings", "Glutes"]
+  },
+  {
+    "id": "ex_battle_ropes",
+    "name": "Battle Ropes",
+    "category": "Cardio",
+    "exerciseType": "Bodyweight",
+    "trackingType": "Time Based",
+    "muscles": ["Cardio", "Front Delt", "Core"]
   },
   {
     "id": "ex_kettlebell_swings",
     "name": "Kettlebell Swings",
     "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
     "muscles": ["Glutes", "Hamstrings", "Core"]
   },
   {
     "id": "ex_burpees",
     "name": "Burpees",
     "category": "Full Body",
-    "muscles": ["Chest", "Legs", "Cardio", "Core"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Chest", "Quads", "Cardio", "Core"]
   },
   {
     "id": "ex_muscle_ups",
     "name": "Muscle-Ups",
     "category": "Full Body",
-    "muscles": ["Lats", "Triceps", "Chest", "Core"],
     "exerciseType": "Bodyweight",
-    "trackingType": "Reps"
+    "trackingType": "Reps",
+    "muscles": ["Lats", "Triceps", "Chest", "Core"]
   },
   {
     "id": "ex_farmers_walk",
     "name": "Farmer's Walk",
     "category": "Full Body",
-    "muscles": ["Forearms", "Core", "Traps", "Legs"],
-    "trackingType": "Time Based"
+    "exerciseType": "Weighted",
+    "trackingType": "Time Based",
+    "muscles": ["Forearms", "Traps", "Core"]
+  },
+  {
+    "id": "ex_power_clean",
+    "name": "Power Clean",
+    "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Glutes", "Hamstrings", "Traps", "Quads"]
+  },
+  {
+    "id": "ex_clean_and_jerk",
+    "name": "Clean and Jerk",
+    "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes", "Front Delt", "Traps"]
+  },
+  {
+    "id": "ex_dumbbell_snatch",
+    "name": "Dumbbell Snatch",
+    "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Glutes", "Hamstrings", "Front Delt"]
+  },
+  {
+    "id": "ex_thrusters",
+    "name": "Thrusters",
+    "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Quads", "Glutes", "Front Delt", "Triceps"]
+  },
+  {
+    "id": "ex_turkish_get_up",
+    "name": "Turkish Get-Up",
+    "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Reps",
+    "muscles": ["Core", "Front Delt", "Glutes"]
+  },
+  {
+    "id": "ex_sled_push",
+    "name": "Sled Push",
+    "category": "Full Body",
+    "exerciseType": "Weighted",
+    "trackingType": "Time Based",
+    "muscles": ["Quads", "Glutes", "Calves"]
   }
 ]

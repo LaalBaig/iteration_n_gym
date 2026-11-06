@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:figma_squircle/figma_squircle.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/display_name.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -113,8 +115,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
     final prefs = await SharedPreferences.getInstance();
     final name = _nameController.text.trim();
-    if (name.isNotEmpty) await prefs.setString('userName', name);
-    if (weight != null) await prefs.setDouble('userBodyweightKg', weight);
+    if (name.isNotEmpty) await DisplayName.set(name);
+    if (weight != null) await Bodyweight.set(weight);
     await prefs.setBool('hasCompletedOnboarding', true);
 
     if (!mounted) return;

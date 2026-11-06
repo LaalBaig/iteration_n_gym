@@ -13,11 +13,16 @@ class RestTimerButton extends StatefulWidget {
 }
 
 class _RestTimerButtonState extends State<RestTimerButton> {
-  final LayerLink _layerLink = LayerLink();
   OverlayEntry? _overlayEntry;
   bool _isPopupOpen = false;
 
   void _togglePopup() {
+    // A finished timer leaves the popup open at 0:00; tapping the button
+    // again should start the next rest, not just dismiss it.
+    if (_isPopupOpen && !RestTimerNotifier().isRunning) {
+      RestTimerNotifier().start();
+      return;
+    }
     if (_isPopupOpen) {
       _closePopup();
     } else {
@@ -27,7 +32,7 @@ class _RestTimerButtonState extends State<RestTimerButton> {
 
   void _openPopup() {
     if (_isPopupOpen) return;
-    
+
     // Start timer if not running
     if (!RestTimerNotifier().isRunning) {
       RestTimerNotifier().start();
@@ -50,6 +55,13 @@ class _RestTimerButtonState extends State<RestTimerButton> {
   }
 
   OverlayEntry _createOverlayEntry() {
+    // Pin the popup just below the button but lay it out against the screen
+    // edges, so it can't run off-screen on narrow phones the way a fixed
+    // offset from the button did.
+    final box = context.findRenderObject() as RenderBox;
+    final top = box.localToGlobal(Offset(0, box.size.height)).dy + 8;
+    const gutter = 16.0;
+
     return OverlayEntry(
       builder: (context) {
         return Stack(
@@ -62,27 +74,34 @@ class _RestTimerButtonState extends State<RestTimerButton> {
                 child: Container(),
               ),
             ),
-            CompositedTransformFollower(
-              link: _layerLink,
-              showWhenUnlinked: false,
-              offset: Offset(-200, 50), // Adjust to bottom-left align roughly
-              child: Material(
-                color: Colors.transparent,
-                child: ListenableBuilder(
-                  listenable: RestTimerNotifier(),
-                  builder: (context, _) {
-                    final notifier = RestTimerNotifier();
-                    return _RestTimerPopupContent(
-                      onClose: () {
-                        notifier.cancel();
-                        _closePopup();
+            Positioned(
+              top: top,
+              left: gutter,
+              right: gutter,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topRight,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListenableBuilder(
+                      listenable: RestTimerNotifier(),
+                      builder: (context, _) {
+                        final notifier = RestTimerNotifier();
+                        return _RestTimerPopupContent(
+                          onClose: () {
+                            notifier.cancel();
+                            _closePopup();
+                          },
+                          onAdd: () => notifier.adjust(15),
+                          onSubtract: () => notifier.adjust(-15),
+                          remainingTime: notifier.remainingTime,
+                          totalTime: notifier.totalTime,
+                        );
                       },
-                      onAdd: () => notifier.adjust(15),
-                      onSubtract: () => notifier.adjust(-15),
-                      remainingTime: notifier.remainingTime,
-                      totalTime: notifier.totalTime,
-                    );
-                  },
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -100,10 +119,14 @@ class _RestTimerButtonState extends State<RestTimerButton> {
         final notifier = RestTimerNotifier();
         final isRunning = notifier.isRunning;
         final timerTheme = context.timerTheme;
-        
-        final bgColor = isRunning ? timerTheme.buttonActiveBg : timerTheme.buttonInactiveBg;
-        final fgColor = isRunning ? timerTheme.buttonActiveTextColor : timerTheme.buttonInactiveTextColor;
-        
+
+        final bgColor = isRunning
+            ? timerTheme.buttonActiveBg
+            : timerTheme.buttonInactiveBg;
+        final fgColor = isRunning
+            ? timerTheme.buttonActiveTextColor
+            : timerTheme.buttonInactiveTextColor;
+
         String label = "Rest";
         if (isRunning) {
           final mins = notifier.remainingTime ~/ 60;
@@ -111,21 +134,24 @@ class _RestTimerButtonState extends State<RestTimerButton> {
           label = "$mins:${secs.toString().padLeft(2, '0')}";
         }
 
-        return CompositedTransformTarget(
-          link: _layerLink,
-          child: Padding(
-            padding: EdgeInsets.only(right: 8.0),
-            child: FilledButton.icon(
-              onPressed: _togglePopup,
-              style: FilledButton.styleFrom(
-                backgroundColor: bgColor,
-                foregroundColor: fgColor,
-                shape: const StadiumBorder(),
-                padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(16)),
-              ),
-              icon: Icon(Icons.timer_outlined, size: ResponsiveHelper.w(20)),
-              label: SizedBox(
-                width: 36,
+        return Padding(
+          padding: EdgeInsets.only(right: 8.0),
+          child: FilledButton.icon(
+            onPressed: _togglePopup,
+            style: FilledButton.styleFrom(
+              backgroundColor: bgColor,
+              foregroundColor: fgColor,
+              shape: const StadiumBorder(),
+              padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(16)),
+            ),
+            icon: Icon(Icons.timer_outlined, size: ResponsiveHelper.w(20)),
+            // Fixed width keeps the button from resizing as the label
+            // changes; FittedBox shrinks e.g. "10:00" or large text sizes
+            // instead of clipping.
+            label: SizedBox(
+              width: ResponsiveHelper.w(40),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
                 child: Text(
                   label,
                   textAlign: TextAlign.center,
@@ -166,11 +192,17 @@ class _RestTimerPopupContent extends StatelessWidget {
     final timerTheme = context.timerTheme;
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(16), vertical: ResponsiveHelper.h(12)),
+      padding: EdgeInsets.symmetric(
+        horizontal: ResponsiveHelper.w(16),
+        vertical: ResponsiveHelper.h(12),
+      ),
       decoration: BoxDecoration(
         color: timerTheme.popupBg,
         borderRadius: BorderRadius.circular(ResponsiveHelper.w(24)),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant, width: 0.5),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+          width: 0.5,
+        ),
         boxShadow: [
           BoxShadow(
             color: Theme.of(context).colorScheme.shadow.withValues(alpha: 0.05),
@@ -197,33 +229,31 @@ class _RestTimerPopupContent extends StatelessWidget {
           SizedBox(width: ResponsiveHelper.w(16)),
           // Time Label
           SizedBox(
-            width: 50,
+            width: ResponsiveHelper.w(50),
             child: Text(
               timeStr,
               style: TextStyle(
                 fontSize: ResponsiveHelper.sp(18),
                 fontWeight: FontWeight.w500,
                 color: timerTheme.popupTextColor,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
           ),
           SizedBox(width: ResponsiveHelper.w(12)),
           // -15s Button
-          _AdjustButton(
-            label: "-15s",
-            onPressed: onSubtract,
-          ),
+          _AdjustButton(label: "-15s", onPressed: onSubtract),
           SizedBox(width: ResponsiveHelper.w(8)),
           // +15s Button
-          _AdjustButton(
-            label: "+15s",
-            onPressed: onAdd,
-          ),
+          _AdjustButton(label: "+15s", onPressed: onAdd),
           SizedBox(width: ResponsiveHelper.w(8)),
           // Close Button
           IconButton(
             onPressed: onClose,
-            icon: Icon(Icons.close, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            icon: Icon(
+              Icons.close,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             constraints: BoxConstraints(),
             padding: EdgeInsets.zero,
           ),
@@ -250,14 +280,14 @@ class _AdjustButton extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
         ),
-        padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(12), vertical: ResponsiveHelper.h(8)),
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveHelper.w(12),
+          vertical: ResponsiveHelper.h(8),
+        ),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
-      child: Text(
-        label,
-        style: TextStyle(fontWeight: FontWeight.w600),
-      ),
+      child: Text(label, style: TextStyle(fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -289,7 +319,7 @@ class _TimerArcPainter extends CustomPainter {
       ..strokeWidth = 4.0;
 
     canvas.drawArc(rect, 0, 2 * pi, false, trackPaint);
-    
+
     // Start from top (-pi/2) and draw clockwise
     canvas.drawArc(rect, -pi / 2, 2 * pi * fraction, false, arcPaint);
   }

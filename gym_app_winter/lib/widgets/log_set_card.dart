@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:gym_app_winter/widgets/confirm_log.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 
@@ -32,6 +33,16 @@ class LogSetCard extends StatefulWidget {
   final bool showCheckmark;
   final bool isHighlighted;
 
+  /// Edge-to-edge layout: no rounded corners or side borders, tighter side
+  /// padding, so set rows get the full screen width.
+  final bool fullWidth;
+
+  /// Editing outside an active workout (with [onChanged]): the exercise note
+  /// to start from, and where edits to it go. Without [onNoteChanged] the
+  /// note row is hidden in that mode.
+  final String? note;
+  final ValueChanged<String>? onNoteChanged;
+
   const LogSetCard({
     super.key,
     required this.exerciseName,
@@ -47,6 +58,9 @@ class LogSetCard extends StatefulWidget {
     this.onChanged,
     this.showCheckmark = true,
     this.isHighlighted = false,
+    this.fullWidth = false,
+    this.note,
+    this.onNoteChanged,
   });
 
   @override
@@ -131,6 +145,10 @@ class _LogSetCardState extends State<LogSetCard> {
   final List<_SetData> _sets = [];
   List<ExerciseLog> _previousLogs = [];
   String _exerciseNote = '';
+
+  /// Live workout only: the last note left on this exercise, shown greyed
+  /// out while this session's note is empty.
+  String? _lastNote;
   final TextEditingController _noteController = TextEditingController();
 
   Map<int, int> _repMaxes = {};
@@ -138,6 +156,13 @@ class _LogSetCardState extends State<LogSetCard> {
   int _maxTimeSeconds = 0;
 
   bool _highlighted = false;
+
+  /// The live active-workout card (not the routine builder or the standalone
+  /// "Log Exercise" page). Only here is a set's completion tracked per row —
+  /// a tick (or stopping a timed set) completes it and starts the rest timer,
+  /// and only completed sets are saved.
+  bool get _isLiveWorkout =>
+      widget.showCheckmark && !widget.showLogButton && widget.onChanged == null;
 
   _SetData _createSetData({int weight = 0, int reps = 0}) {
     return _SetData(
@@ -166,6 +191,9 @@ class _LogSetCardState extends State<LogSetCard> {
     
     if (widget.onChanged == null) {
       _exerciseNote = WorkoutManager().getNoteForExercise(widget.exerciseName);
+      _loadLastNote();
+    } else {
+      _exerciseNote = widget.note ?? '';
     }
 
     if (widget.initialSets != null && widget.initialSets!.isNotEmpty) {
@@ -198,6 +226,15 @@ class _LogSetCardState extends State<LogSetCard> {
             int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
             setData.durationMs = w * 1000;
             setData.timeBeforeStartMs = w * 1000;
+            final runningSince = setMap['runningSinceMs'] as int?;
+            if (runningSince != null) {
+              final elapsed = DateTime.now().millisecondsSinceEpoch - runningSince;
+              setData.durationMs = elapsed;
+              setData.timeBeforeStartMs = elapsed;
+              setData.startTimer(() {
+                if (mounted) setState(() {});
+              });
+            }
           }
           _sets.add(setData);
         }
@@ -241,10 +278,19 @@ class _LogSetCardState extends State<LogSetCard> {
     super.dispose();
   }
 
+  Future<void> _loadLastNote() async {
+    try {
+      final note = await DatabaseService().db.latestNoteForExercise(widget.exerciseName);
+      if (mounted && note != null) setState(() => _lastNote = note);
+    } catch (e) {
+      debugPrint('Loading last note failed: $e');
+    }
+  }
+
   void _loadPreviousLogs() async {
     final db = DatabaseService().db;
     try {
-      final logs = await (db.select(db.exerciseLogs)..where((t) => t.exerciseName.equals(widget.exerciseName))).get();
+      final logs = await db.getLogsForExercise(widget.exerciseName);
       if (mounted) {
         setState(() {
           _repMaxes.clear();
@@ -371,13 +417,14 @@ class _LogSetCardState extends State<LogSetCard> {
     setState(() {
       if (setData.isRunning) {
         setData.stopTimer();
-        setData.isCompleted = true;
+        setData.isCompleted = setData.durationMs >= 1000;
+        if (setData.isCompleted && _isLiveWorkout) _onSetCompleted();
       } else {
         // Stop any other running timer
         for (int i = 0; i < _sets.length; i++) {
           if (i != index && _sets[i].isRunning) {
             _sets[i].stopTimer();
-            _sets[i].isCompleted = true;
+            _sets[i].isCompleted = _sets[i].durationMs >= 1000;
           }
         }
         setData.startTimer(() {
@@ -386,6 +433,48 @@ class _LogSetCardState extends State<LogSetCard> {
       }
       _notifyChanges();
     });
+  }
+
+  void _toggleSetComplete(int index) {
+    final setData = _sets[index];
+    if (setData.isCompleted) {
+      setState(() {
+        setData.isCompleted = false;
+        _notifyChanges();
+      });
+      return;
+    }
+
+    final isBodyweight = widget.variant == LogSetCardVariant.bodyweight;
+    final hasValues = isBodyweight
+        ? setData.reps > 0
+        : setData.weight > 0 && setData.reps > 0;
+    if (!hasValues) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(isBodyweight
+              ? "Enter reps for set ${index + 1} first"
+              : "Enter weight and reps for set ${index + 1} first"),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setData.weightFocusNode.unfocus();
+    setData.repsFocusNode.unfocus();
+    setState(() {
+      setData.isCompleted = true;
+      _notifyChanges();
+    });
+    _onSetCompleted();
+  }
+
+  void _onSetCompleted() {
+    HapticFeedback.lightImpact();
+    RestTimerNotifier().start();
   }
 
   void _showTimeAdjustmentBottomSheet(BuildContext context, int index) async {
@@ -608,7 +697,7 @@ class _LogSetCardState extends State<LogSetCard> {
       setState(() {
         setData.durationMs = result;
         setData.timeBeforeStartMs = result;
-        setData.isCompleted = true;
+        setData.isCompleted = result >= 1000;
         _notifyChanges();
       });
     } else if (isRunningBefore) {
@@ -626,6 +715,12 @@ class _LogSetCardState extends State<LogSetCard> {
           'reps': 0,
           'time': s.durationMs ~/ 1000,
           'isCompleted': s.isCompleted ? 1 : 0,
+          // Epoch ms the stopwatch would have started from zero. Lets a
+          // running timer keep going when this card is rebuilt (minimize /
+          // maximize) or the workout is restored after the app was killed.
+          if (s.isRunning && s.timerStartTime != null)
+            'runningSinceMs':
+                s.timerStartTime!.millisecondsSinceEpoch - s.timeBeforeStartMs,
         };
       } else if (widget.variant == LogSetCardVariant.bodyweight) {
         return <String, dynamic>{
@@ -657,7 +752,7 @@ class _LogSetCardState extends State<LogSetCard> {
           final seconds = log.time ?? log.weight.toInt();
           setData.durationMs = seconds * 1000;
           setData.timeBeforeStartMs = seconds * 1000;
-          setData.isCompleted = true;
+          setData.isCompleted = seconds > 0;
         } else if (widget.variant == LogSetCardVariant.bodyweight) {
           setData.reps = log.reps;
           setData.repsTextController.text = log.reps > 0 ? log.reps.toString() : '';
@@ -831,7 +926,7 @@ class _LogSetCardState extends State<LogSetCard> {
                   maxLines: 4,
                   style: TextStyle(fontSize: ResponsiveHelper.sp(15), color: colorScheme.onSurface),
                   decoration: InputDecoration(
-                    hintText: "e.g. felt strong, wide grip, paused reps...",
+                    hintText: _lastNote != null ? "Last: $_lastNote" : "e.g. felt strong, wide grip, paused reps...",
                     hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
                     filled: true,
                     fillColor: colorScheme.surfaceContainerHighest,
@@ -855,6 +950,7 @@ class _LogSetCardState extends State<LogSetCard> {
                           if (widget.onChanged == null) {
                             WorkoutManager().setNoteForExercise(widget.exerciseName, '');
                           }
+                          widget.onNoteChanged?.call('');
                           Navigator.pop(context);
                         },
                         style: OutlinedButton.styleFrom(
@@ -876,6 +972,7 @@ class _LogSetCardState extends State<LogSetCard> {
                           if (widget.onChanged == null) {
                             WorkoutManager().setNoteForExercise(widget.exerciseName, note);
                           }
+                          widget.onNoteChanged?.call(note);
                           Navigator.pop(context);
                         },
                         style: ElevatedButton.styleFrom(
@@ -912,8 +1009,11 @@ class _LogSetCardState extends State<LogSetCard> {
     final Color currentBorderColor = _highlighted ? brandPurple : borderTheme;
     final double currentBorderWidth = _highlighted ? 2.5 : 1.0;
     final Color currentBgColor = _highlighted 
-        ? brandPurple.withOpacity(0.08) 
+        ? brandPurple.withValues(alpha: 0.08) 
         : colorScheme.surface;
+    final borderSide = BorderSide(color: currentBorderColor, width: currentBorderWidth);
+    // Horizontal inset of the column header and set rows.
+    final double rowInset = ResponsiveHelper.w(widget.fullWidth ? 16.0 : 24.0);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 1000),
@@ -922,11 +1022,10 @@ class _LogSetCardState extends State<LogSetCard> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: currentBgColor,
-        borderRadius: BorderRadius.circular(ResponsiveHelper.w(24)),
-        border: Border.all(
-          color: currentBorderColor,
-          width: currentBorderWidth,
-        ),
+        borderRadius: widget.fullWidth ? null : BorderRadius.circular(ResponsiveHelper.w(24)),
+        border: widget.fullWidth
+            ? Border(top: borderSide, bottom: borderSide)
+            : Border.fromBorderSide(borderSide),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -984,8 +1083,8 @@ class _LogSetCardState extends State<LogSetCard> {
             ),
           ),
 
-          // Exercise-level note row (only shown in active workout mode)
-          if (widget.onChanged == null) ...[
+          // Exercise-level note row: active workout, or an editor that saves notes
+          if (widget.onChanged == null || widget.onNoteChanged != null) ...[
             GestureDetector(
               onTap: () => _showExerciseNoteBottomSheet(context),
               child: Padding(
@@ -997,7 +1096,11 @@ class _LogSetCardState extends State<LogSetCard> {
                 child: Row(
                   children: [
                     Icon(
-                      _exerciseNote.isNotEmpty ? Icons.notes_rounded : Icons.add_comment_outlined,
+                      _exerciseNote.isNotEmpty
+                          ? Icons.notes_rounded
+                          : _lastNote != null
+                              ? Icons.history_rounded
+                              : Icons.add_comment_outlined,
                       size: ResponsiveHelper.w(14),
                       color: _exerciseNote.isNotEmpty
                           ? brandPurple
@@ -1006,7 +1109,11 @@ class _LogSetCardState extends State<LogSetCard> {
                     SizedBox(width: ResponsiveHelper.w(6)),
                     Expanded(
                       child: Text(
-                        _exerciseNote.isNotEmpty ? _exerciseNote : "Add note...",
+                        _exerciseNote.isNotEmpty
+                            ? _exerciseNote
+                            : _lastNote != null
+                                ? "Last: $_lastNote"
+                                : "Add note...",
                         style: TextStyle(
                           fontSize: ResponsiveHelper.sp(13),
                           color: _exerciseNote.isNotEmpty
@@ -1026,7 +1133,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
           // Table Columns Header Row
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0), vertical: ResponsiveHelper.h(8.0)),
+            padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: ResponsiveHelper.h(8.0)),
             child: Row(
               children: [
                 SizedBox(
@@ -1127,7 +1234,7 @@ class _LogSetCardState extends State<LogSetCard> {
               }
 
               // Background row color highlighted if checked (greenish accent)
-              final Color rowColor = setData.isCompleted
+              final Color rowColor = setData.isCompleted && widget.variant != LogSetCardVariant.timed
                   ? (isDark ? const Color(0xFF0E2A1E) : const Color(0xFFE8F8EE))
                   : Colors.transparent;
 
@@ -1145,7 +1252,7 @@ class _LogSetCardState extends State<LogSetCard> {
                 },
                 child: Container(
                   color: rowColor,
-                  padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0), vertical: ResponsiveHelper.h(8.0)),
+                  padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: ResponsiveHelper.h(8.0)),
                   child: _buildRowContent(context, index, setData, previousText, brandPurple, borderTheme, lineTheme, isDark),
                 ),
               );
@@ -1190,6 +1297,18 @@ class _LogSetCardState extends State<LogSetCard> {
                           messenger.showSnackBar(
                             SnackBar(
                               content: Text("Please fill in reps for set ${i + 1}"),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                          return;
+                        }
+                      } else if (widget.variant == LogSetCardVariant.timed) {
+                        if (set.durationMs < 1000) {
+                          final messenger = ScaffoldMessenger.of(context);
+                          messenger.clearSnackBars();
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text("Please record a time for set ${i + 1}"),
                               behavior: SnackBarBehavior.floating,
                             ),
                           );
@@ -1263,6 +1382,103 @@ class _LogSetCardState extends State<LogSetCard> {
     );
   }
 
+  Widget _buildSetNumberColumn(
+    BuildContext context,
+    int index,
+    _SetData setData,
+    ColorScheme colorScheme, {
+    bool showRemoveButton = false,
+  }) {
+    return SizedBox(
+      width: ResponsiveHelper.w(45),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            "${index + 1}",
+            style: TextStyle(
+              fontSize: ResponsiveHelper.sp(16),
+              fontWeight: FontWeight.bold,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          if (_isPR(setData))
+            Container(
+              margin: EdgeInsets.only(top: 2),
+              padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),
+              decoration: BoxDecoration(
+                color: colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(ResponsiveHelper.w(4)),
+              ),
+              child: Text(
+                "PR",
+                style: TextStyle(
+                  fontSize: ResponsiveHelper.sp(9),
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.primary,
+                ),
+              ),
+            ),
+          if (showRemoveButton && index > 0)
+            Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: IconButton(
+                onPressed: () => _removeSet(index),
+                icon: Icon(Icons.remove_circle_outline, color: colorScheme.primary, size: ResponsiveHelper.w(16)),
+                tooltip: "Remove set",
+                padding: EdgeInsets.zero,
+                constraints: BoxConstraints(maxWidth: ResponsiveHelper.w(24), maxHeight: ResponsiveHelper.h(20)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTickButton(int index, _SetData setData, ColorScheme colorScheme) {
+    final done = setData.isCompleted;
+    return SizedBox(
+      width: ResponsiveHelper.w(44),
+      height: ResponsiveHelper.h(40),
+      child: TextButton(
+        onPressed: () => _toggleSetComplete(index),
+        style: TextButton.styleFrom(
+          backgroundColor: done ? colorScheme.primary : colorScheme.surfaceContainerHighest,
+          side: BorderSide(
+            color: done ? colorScheme.primary : colorScheme.outlineVariant,
+            width: 1.5,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
+          ),
+          padding: EdgeInsets.zero,
+        ),
+        child: Icon(
+          Icons.check_rounded,
+          color: done ? colorScheme.onPrimary : colorScheme.onSurfaceVariant,
+          size: ResponsiveHelper.w(20),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemoveSetButton(int index, ColorScheme colorScheme) {
+    return SizedBox(
+      width: ResponsiveHelper.w(44),
+      height: ResponsiveHelper.h(40),
+      child: index > 0
+          ? IconButton(
+              onPressed: () => _removeSet(index),
+              icon: Icon(Icons.remove_circle_outline, color: colorScheme.primary, size: ResponsiveHelper.w(22)),
+              tooltip: "Remove set",
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+            )
+          : null,
+    );
+  }
+
   Widget _buildRowContent(
     BuildContext context,
     int index,
@@ -1297,40 +1513,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
     return Row(
       children: [
-        SizedBox(
-          width: ResponsiveHelper.w(45),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                "${index + 1}",
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(16),
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_isPR(setData))
-                Container(
-                  margin: EdgeInsets.only(top: 2),
-                  padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(4)),
-                  ),
-                  child: Text(
-                    "PR",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(9),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: _isLiveWorkout),
         SizedBox(width: ResponsiveHelper.w(8)),
         Expanded(
           flex: 3,
@@ -1442,48 +1625,9 @@ class _LogSetCardState extends State<LogSetCard> {
         ),
         if (widget.showCheckmark) ...[
           SizedBox(width: ResponsiveHelper.w(8)),
-          SizedBox(
-            width: ResponsiveHelper.w(44),
-            height: ResponsiveHelper.h(40),
-            child: TextButton(
-              onPressed: () {
-                if (!setData.isCompleted) {
-                  if (setData.weightTextController.text.trim().isEmpty ||
-                      setData.repsTextController.text.trim().isEmpty) {
-                    final messenger = ScaffoldMessenger.of(context);
-                    messenger.clearSnackBars();
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text("Weight and reps cannot be empty"),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                    return;
-                  }
-                }
-                setState(() {
-                  setData.isCompleted = !setData.isCompleted;
-                  _notifyChanges();
-                });
-              },
-              style: TextButton.styleFrom(
-                backgroundColor: setData.isCompleted
-                    ? const Color(0xFF10B981)
-                    : colorScheme.surfaceContainerHighest,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                ),
-                padding: EdgeInsets.zero,
-              ),
-              child: Icon(
-                Icons.check,
-                color: setData.isCompleted
-                    ? Colors.white
-                    : colorScheme.onSurfaceVariant,
-                size: ResponsiveHelper.w(18),
-              ),
-            ),
-          ),
+          _isLiveWorkout
+              ? _buildTickButton(index, setData, colorScheme)
+              : _buildRemoveSetButton(index, colorScheme),
         ],
       ],
     );
@@ -1504,40 +1648,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
     return Row(
       children: [
-        SizedBox(
-          width: ResponsiveHelper.w(45),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                "${index + 1}",
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(16),
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_isPR(setData))
-                Container(
-                  margin: EdgeInsets.only(top: 2),
-                  padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(4)),
-                  ),
-                  child: Text(
-                    "PR",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(9),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: _isLiveWorkout),
         SizedBox(width: ResponsiveHelper.w(8)),
         Expanded(
           flex: 3,
@@ -1603,47 +1714,9 @@ class _LogSetCardState extends State<LogSetCard> {
         ),
         if (widget.showCheckmark) ...[
           SizedBox(width: ResponsiveHelper.w(8)),
-          SizedBox(
-            width: ResponsiveHelper.w(44),
-            height: ResponsiveHelper.h(40),
-            child: TextButton(
-              onPressed: () {
-                if (!setData.isCompleted) {
-                  if (setData.repsTextController.text.trim().isEmpty) {
-                    final messenger = ScaffoldMessenger.of(context);
-                    messenger.clearSnackBars();
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text("Reps cannot be empty"),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                    return;
-                  }
-                }
-                setState(() {
-                  setData.isCompleted = !setData.isCompleted;
-                  _notifyChanges();
-                });
-              },
-              style: TextButton.styleFrom(
-                backgroundColor: setData.isCompleted
-                    ? const Color(0xFF10B981)
-                    : colorScheme.surfaceContainerHighest,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                ),
-                padding: EdgeInsets.zero,
-              ),
-              child: Icon(
-                Icons.check,
-                color: setData.isCompleted
-                    ? Colors.white
-                    : colorScheme.onSurfaceVariant,
-                size: ResponsiveHelper.w(18),
-              ),
-            ),
-          ),
+          _isLiveWorkout
+              ? _buildTickButton(index, setData, colorScheme)
+              : _buildRemoveSetButton(index, colorScheme),
         ],
       ],
     );
@@ -1667,40 +1740,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
     return Row(
       children: [
-        SizedBox(
-          width: ResponsiveHelper.w(45),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                "${index + 1}",
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(16),
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_isPR(setData))
-                Container(
-                  margin: EdgeInsets.only(top: 2),
-                  padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(4)),
-                  ),
-                  child: Text(
-                    "PR",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(9),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: true),
         SizedBox(width: ResponsiveHelper.w(8)),
         Expanded(
           flex: 3,
@@ -1758,20 +1798,25 @@ class _LogSetCardState extends State<LogSetCard> {
                 ? TextButton(
                     onPressed: () {
                       setState(() {
+                        setData.resetTimer(() {});
                         setData.isCompleted = false;
                         _notifyChanges();
                       });
                     },
                     style: TextButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
+                      backgroundColor: colorScheme.surfaceContainerHighest,
+                      side: BorderSide(
+                        color: colorScheme.outlineVariant,
+                        width: 1.5,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
                       ),
                       padding: EdgeInsets.zero,
                     ),
                     child: Icon(
-                      Icons.check,
-                      color: Colors.white,
+                      Icons.restart_alt,
+                      color: colorScheme.onSurfaceVariant,
                       size: ResponsiveHelper.w(18),
                     ),
                   )

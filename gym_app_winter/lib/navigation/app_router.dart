@@ -4,15 +4,17 @@ import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
-import 'package:gym_app_winter/screens/workout_page.dart';
+import 'package:gym_app_winter/screens/workout_detail_screen.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
 import 'package:gym_app_winter/screens/see_all_history_screen.dart';
+import 'package:gym_app_winter/screens/exercise_notes_screen.dart';
 import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/screens/workout_history_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
 import 'package:gym_app_winter/screens/create_routine_screen.dart';
 import 'package:gym_app_winter/screens/explore_routines_screen.dart';
+import 'package:gym_app_winter/screens/export_history_screen.dart';
 import 'package:gym_app_winter/screens/splash_screen.dart';
 import 'package:gym_app_winter/screens/onboarding_screen.dart';
 
@@ -65,8 +67,11 @@ class AppRouter {
         builder: (context, state) => const RecentlyDeletedScreen(),
       ),
       GoRoute(
-        path: '/workout_page',
-        builder: (context, state) => const WorkoutPage(),
+        path: '/workout/:workoutId',
+        builder: (context, state) => WorkoutDetailScreen(
+          workoutId: state.pathParameters['workoutId']!,
+          startEditing: state.uri.queryParameters['edit'] == '1',
+        ),
       ),
       GoRoute(
         path: '/active_workout',
@@ -106,6 +111,12 @@ class AppRouter {
         },
       ),
       GoRoute(
+        path: '/exercise_notes/:exerciseName',
+        builder: (context, state) => ExerciseNotesScreen(
+          exerciseName: state.pathParameters['exerciseName'] ?? '',
+        ),
+      ),
+      GoRoute(
         path: '/save_workout',
         builder: (context, state) => const SaveWorkoutScreen(),
       ),
@@ -133,6 +144,10 @@ class AppRouter {
       GoRoute(
         path: '/explore_routines',
         builder: (context, state) => const ExploreRoutinesScreen(),
+      ),
+      GoRoute(
+        path: '/export_history',
+        builder: (context, state) => const ExportHistoryScreen(),
       ),
     ],
   );

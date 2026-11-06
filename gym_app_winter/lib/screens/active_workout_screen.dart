@@ -255,11 +255,12 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                       child: ElevatedButton(
                         onPressed: () async {
                           final manager = WorkoutManager();
+                          FocusScope.of(context).unfocus();
                           if (manager.completedSetsCount == 0) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  "Cannot finish an empty workout. Complete at least one set.",
+                                  "Nothing to save yet. Log a set first.",
                                 ),
                                 behavior: SnackBarBehavior.floating,
                               ),
@@ -267,8 +268,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                             return;
                           }
 
-                          if (!mounted) return;
-                          FocusScope.of(context).unfocus();
+                          if (!context.mounted) return;
                           context.push('/save_workout');
                         },
                         style: ElevatedButton.styleFrom(
@@ -383,10 +383,14 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildSummaryItem(
-                            "Duration",
-                            manager.formattedDuration,
-                            true,
+                          InkWell(
+                            onTap: _editStartTime,
+                            borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
+                            child: _buildSummaryItem(
+                              "Duration",
+                              manager.formattedDuration,
+                              true,
+                            ),
                           ),
                           _buildSummaryItem(
                             "Volume",
@@ -395,7 +399,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                           ),
                           _buildSummaryItem(
                             "Sets",
-                            manager.setsCount.toString(),
+                            manager.completedSetsCount.toString(),
                             false,
                           ),
                         ],
@@ -420,6 +424,24 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _editStartTime() async {
+    final manager = WorkoutManager();
+    final start = manager.startTime;
+    if (start == null) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(start),
+      helpText: "WORKOUT STARTED AT",
+    );
+    if (picked == null) return;
+    var newStart = DateTime(start.year, start.month, start.day, picked.hour, picked.minute);
+    // A time later than now means the session began before midnight.
+    if (newStart.isAfter(DateTime.now())) {
+      newStart = newStart.subtract(const Duration(days: 1));
+    }
+    manager.setStartTime(newStart);
   }
 
   Widget _buildEmptyState() {
@@ -706,9 +728,10 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
 
         return Padding(
           key: exercise.id == _newlyAddedExerciseId ? _newlyAddedCardKey : null,
-          padding: EdgeInsets.only(bottom: 24.0, left: 24.0, right: 24.0),
+          padding: EdgeInsets.only(bottom: ResponsiveHelper.h(16)),
           child: LogSetCard(
             key: ValueKey(exercise.id),
+            fullWidth: true,
             exerciseName: exercise.name,
             variant: variant,
             showLogButton: false,
