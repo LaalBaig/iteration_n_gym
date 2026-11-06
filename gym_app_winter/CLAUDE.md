@@ -14,7 +14,7 @@ The code is the source of truth. If a doc disagrees with the code, trust the cod
 
 ```sh
 flutter pub get
-flutter analyze                    # baseline is 10 infos/warnings, 0 errors — don't add new ones
+flutter analyze                    # baseline is 9 infos/warnings, 0 errors — don't add new ones
 flutter test                       # test/ — WorkoutManager, HistoryTile, widget smoke test
 dart run build_runner build --delete-conflicting-outputs   # after ANY change to lib/database/database.dart
 ```
@@ -31,7 +31,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - `lib/database/database.dart` — Drift schema (currently **v13**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
 - `lib/navigation/app_router.dart` — every route. New screen = file in `lib/screens/` + route here.
 - Screens read the DB directly via `StreamBuilder`/`FutureBuilder`; live session data comes from `WorkoutManager`.
-- User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`.
+- User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and listen to `Bodyweight.kg`. Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
 
 ## Conventions
 

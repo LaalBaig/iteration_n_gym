@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/utils/volume_utils.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
 
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
-import 'package:gym_app_winter/widgets/insight_card.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/widgets/muscle_volume_heatmap.dart';
+import 'package:gym_app_winter/widgets/volume_trend_card.dart';
 import 'package:gym_app_winter/widgets/workout_summary_card.dart';
 import 'package:gym_app_winter/widgets/top_exercises_card.dart';
 import 'package:gym_app_winter/widgets/muscle_group_focus_card.dart';
@@ -20,166 +20,144 @@ class StatsTab extends StatefulWidget {
 }
 
 class _StatsTabState extends State<StatsTab> {
-  double? _bodyweightKg;
-
-  @override
-  void initState() {
-    super.initState();
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted) {
-        setState(() {
-          _bodyweightKg = prefs.getDouble('userBodyweightKg');
-        });
-      }
-    });
-  }
+  late final Stream<List<LogWithWorkoutAndExercise>> _stream =
+      DatabaseService().db.watchAllLogsWithWorkoutAndExercise();
+  StatsPeriod _period = StatsPeriod.week;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final brandPurple = colorScheme.primary;
 
     return StreamBuilder<List<LogWithWorkoutAndExercise>>(
-      stream: DatabaseService().db.watchAllLogsWithWorkoutAndExercise(),
+      stream: _stream,
       builder: (context, snapshot) {
         final logs = snapshot.data ?? [];
-
-        // ── Weekly Volume Trend data ─────────────────────────────────────
-        final now = DateTime.now();
-        final monday = now.subtract(Duration(days: now.weekday - 1));
-        final startOfWeek = DateTime(monday.year, monday.month, monday.day);
-        final weeklyVolumes = List.filled(7, 0.0);
-
-        for (var item in logs) {
-          final logDate = item.workout.startTime;
-          if (logDate.isAfter(startOfWeek.subtract(const Duration(seconds: 1))) &&
-              logDate.isBefore(startOfWeek.add(const Duration(days: 7)))) {
-            final dayIndex = logDate.difference(startOfWeek).inDays.clamp(0, 6);
-            weeklyVolumes[dayIndex] += calcSetVolume(
-              weight: item.log.weight,
-              reps: item.log.reps,
-              trackingType: item.exercise.trackingType,
-              category: item.exercise.category,
-              exerciseType: item.exercise.exerciseType,
-              bodyweightKg: _bodyweightKg,
-            );
-          }
-        }
-
-        double peakVolume = weeklyVolumes.reduce((a, b) => a > b ? a : b);
-        if (peakVolume == 0) peakVolume = 1.0;
-
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(ResponsiveHelper.w(24.0)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Analytics & Stats',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: 32,
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              WorkoutSummaryCard(logs: logs, bodyweightKg: _bodyweightKg),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              TopExercisesCard(logs: logs, bodyweightKg: _bodyweightKg),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              MuscleGroupFocusCard(logs: logs),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              PersonalRecordsCard(logs: logs),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              // Weekly Volume Trend
-              InsightCard(
-                title: 'Weekly Volume Trend',
-                icon: Icons.trending_up,
-                child: SizedBox(
-                  height: 120,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: List.generate(7, (i) {
-                      const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-                      return _ChartBar(
-                        heightFactor: (weeklyVolumes[i] / peakVolume).clamp(0.05, 1.0),
-                        label: labels[i],
-                        volume: weeklyVolumes[i],
-                        color: brandPurple,
-                      );
-                    }),
+        return ValueListenableBuilder<double?>(
+          // Rebuild when bodyweight changes in Profile: this tab stays mounted.
+          valueListenable: Bodyweight.kg,
+          builder: (context, bodyweightKg, _) {
+            return SingleChildScrollView(
+              padding: EdgeInsets.all(ResponsiveHelper.w(24.0)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Stats',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontSize: 32,
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
+                  SizedBox(height: ResponsiveHelper.h(16)),
+                  if (snapshot.connectionState == ConnectionState.waiting && logs.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 48),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (logs.isEmpty)
+                    _buildNoData(colorScheme)
+                  else ...[
+                    _buildPeriodChips(colorScheme),
+                    SizedBox(height: ResponsiveHelper.h(20)),
+                    ..._buildCards(logs, bodyweightKg),
+                  ],
+                  SizedBox(height: ResponsiveHelper.h(120)),
+                ],
               ),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              MuscleVolumeHeatmap(logs: logs, bodyweightKg: _bodyweightKg),
-
-              SizedBox(height: ResponsiveHelper.h(120)),
-            ],
-          ),
+            );
+          },
         );
       },
     );
   }
-}
 
-// ── Chart bar (local to this screen only) ────────────────────────────────────
+  List<Widget> _buildCards(List<LogWithWorkoutAndExercise> allLogs, double? bodyweightKg) {
+    final now = DateTime.now();
+    final logs = logsInPeriod(allLogs, _period, now);
+    final buckets = PeriodBuckets.forPeriod(_period, now, earliest: earliestLog(allLogs));
+    final heatmap = categoryHeatmap(logs, buckets);
+    final label = _period.label;
+    final gap = SizedBox(height: ResponsiveHelper.h(24));
 
-class _ChartBar extends StatelessWidget {
-  final double heightFactor;
-  final String label;
-  final double volume;
-  final Color color;
+    return [
+      WorkoutSummaryCard(summary: summarize(logs, bodyweightKg), periodLabel: label),
+      gap,
+      VolumeTrendCard(labels: buckets.labels, values: volumeTrend(logs, buckets, bodyweightKg), periodLabel: label),
+      gap,
+      TopExercisesCard(ranked: topExercisesByVolume(logs, bodyweightKg), periodLabel: label),
+      gap,
+      MuscleGroupFocusCard(categories: setsByCategory(logs), periodLabel: label),
+      gap,
+      MuscleVolumeHeatmap(rows: heatmap.rows, cells: heatmap.cells, columnLabels: buckets.labels, periodLabel: label),
+      gap,
+      // Records are all-time by nature; they ignore the period.
+      PersonalRecordsCard(records: personalRecords(allLogs)),
+    ];
+  }
 
-  const _ChartBar({
-    required this.heightFactor,
-    required this.label,
-    required this.volume,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: FractionallySizedBox(
-              heightFactor: heightFactor,
-              child: Tooltip(
-                triggerMode: TooltipTriggerMode.tap,
-                message: 'Volume: ${volume.toInt()}',
-                child: Container(
-                  width: 16,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(4)),
-                  ),
+  Widget _buildPeriodChips(ColorScheme colorScheme) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final period in StatsPeriod.values)
+            Padding(
+              padding: EdgeInsets.only(right: ResponsiveHelper.w(8)),
+              child: ChoiceChip(
+                label: Text(period.label),
+                selected: _period == period,
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _period = period),
+                labelStyle: TextStyle(
+                  fontSize: ResponsiveHelper.sp(14),
+                  fontWeight: FontWeight.w600,
+                  color: _period == period ? colorScheme.onPrimary : colorScheme.onSurface,
                 ),
+                selectedColor: colorScheme.primary,
+                backgroundColor: colorScheme.surfaceContainerHighest,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
               ),
             ),
-          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoData(ColorScheme colorScheme) {
+    return Padding(
+      padding: EdgeInsets.only(top: ResponsiveHelper.h(64)),
+      child: Center(
+        child: Column(
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.insights_rounded, color: colorScheme.onSurfaceVariant, size: ResponsiveHelper.w(40)),
+            ),
+            SizedBox(height: ResponsiveHelper.h(16)),
+            Text(
+              'No stats yet',
+              style: TextStyle(
+                fontSize: ResponsiveHelper.sp(18),
+                fontWeight: FontWeight.bold,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            SizedBox(height: ResponsiveHelper.h(8)),
+            Text(
+              'Finish a workout and your numbers show up here',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: ResponsiveHelper.sp(14), color: colorScheme.onSurfaceVariant),
+            ),
+          ],
         ),
-        SizedBox(height: ResponsiveHelper.h(8)),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(12),
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

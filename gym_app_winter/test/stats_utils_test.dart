@@ -1,0 +1,149 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
+
+var _id = 0;
+
+LogWithWorkoutAndExercise _set(
+  String name,
+  String category, {
+  required DateTime at,
+  double weight = 0,
+  int reps = 0,
+  int? time,
+  String? exerciseType,
+  String? trackingType,
+  String? workoutId,
+}) {
+  _id++;
+  return LogWithWorkoutAndExercise(
+    log: ExerciseLog(id: _id, workoutId: workoutId ?? 'w$_id', exerciseName: name, setNumber: 1, weight: weight, reps: reps, time: time),
+    workout: Workout(id: workoutId ?? 'w$_id', startTime: at, isStandalone: false),
+    exercise: Exercise(
+      id: name,
+      name: name,
+      category: category,
+      lastLog: '',
+      isDeleted: false,
+      isTracked: true,
+      exerciseType: exerciseType,
+      trackingType: trackingType,
+    ),
+  );
+}
+
+void main() {
+  // Friday 6 Nov 2026.
+  final now = DateTime(2026, 11, 6, 12);
+
+  group('periods', () {
+    test('week runs Monday to Sunday', () {
+      expect(StatsPeriod.week.startFrom(now), DateTime(2026, 11, 2));
+      expect(StatsPeriod.week.endBefore(now), DateTime(2026, 11, 9));
+    });
+
+    test('logsInPeriod keeps only the period', () {
+      final logs = [
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 1, 23)), // Sunday before
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 2, 0)), // Monday
+        _set('Bench', 'Chest', at: DateTime(2026, 10, 15)),
+        _set('Bench', 'Chest', at: DateTime(2025, 6, 1)),
+      ];
+      expect(logsInPeriod(logs, StatsPeriod.week, now), hasLength(1));
+      expect(logsInPeriod(logs, StatsPeriod.month, now), hasLength(2));
+      expect(logsInPeriod(logs, StatsPeriod.year, now), hasLength(3));
+      expect(logsInPeriod(logs, StatsPeriod.all, now), hasLength(4));
+    });
+  });
+
+  group('units never mix', () {
+    final logs = [
+      _set('Bench', 'Chest', at: now, weight: 100, reps: 5, workoutId: 'a'), // 500 kg
+      _set('Bench', 'Chest', at: now, weight: 80, reps: 5, workoutId: 'a'), // 400 kg
+      _set('Running', 'Cardio', at: now, time: 1800, trackingType: 'Time Based', workoutId: 'b'),
+      _set('Plank', 'Core', at: now, time: 60, exerciseType: 'Bodyweight', trackingType: 'Time Based', workoutId: 'b'),
+      _set('Push-Ups', 'Chest', at: now, reps: 20, exerciseType: 'Bodyweight', workoutId: 'b'),
+    ];
+
+    test('summary keeps kg and seconds apart', () {
+      final s = summarize(logs, 70);
+      expect(s.workouts, 2);
+      expect(s.sets, 5);
+      expect(s.reps, 30);
+      expect(s.volumeKg, 500 + 400 + 70 * 20);
+      expect(s.heaviestKg, 100);
+      expect(s.timedSeconds, 1860);
+    });
+
+    test('a long run no longer outranks lifts in Top exercises', () {
+      final top = topExercisesByVolume(logs, 70);
+      expect(top.map((e) => e.name), ['Push-Ups', 'Bench']);
+      expect(top.last.volumeKg, 900);
+      expect(top.last.sets, 2);
+    });
+
+    test('without a bodyweight, bodyweight sets add no volume and are not ranked', () {
+      expect(topExercisesByVolume(logs, null).map((e) => e.name), ['Bench']);
+    });
+
+    test('personal records skip timed and bodyweight sets', () {
+      final prs = personalRecords(logs);
+      expect(prs.single.name, 'Bench');
+      expect(prs.single.weightKg, 100);
+    });
+  });
+
+  group('buckets', () {
+    test('week columns are weekdays', () {
+      final b = PeriodBuckets.forPeriod(StatsPeriod.week, now);
+      expect(b.length, 7);
+      expect(b.indexOf(DateTime(2026, 11, 2, 23)), 0);
+      expect(b.indexOf(DateTime(2026, 11, 8, 10)), 6);
+    });
+
+    test('month columns are weeks of the month', () {
+      final b = PeriodBuckets.forPeriod(StatsPeriod.month, now);
+      expect(b.labels, ['W1', 'W2', 'W3', 'W4', 'W5']); // November has 30 days
+      expect(b.indexOf(DateTime(2026, 11, 29)), 4);
+    });
+
+    test('all time has one column per year since the first log', () {
+      final b = PeriodBuckets.forPeriod(StatsPeriod.all, now, earliest: DateTime(2024, 3, 1));
+      expect(b.labels, ['2024', '2025', '2026']);
+      expect(b.indexOf(DateTime(2025, 7, 1)), 1);
+    });
+
+    test('volume trend sums kg per column', () {
+      final b = PeriodBuckets.forPeriod(StatsPeriod.week, now);
+      final trend = volumeTrend([
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 2), weight: 50, reps: 10),
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 2), weight: 50, reps: 10),
+        _set('Running', 'Cardio', at: DateTime(2026, 11, 3), time: 600, trackingType: 'Time Based'),
+      ], b, null);
+      expect(trend, [1000, 0, 0, 0, 0, 0, 0]);
+    });
+
+    test('heatmap counts sets, lists all 8 categories first, then custom ones', () {
+      final b = PeriodBuckets.forPeriod(StatsPeriod.week, now);
+      final map = categoryHeatmap([
+        _set('Running', 'Cardio', at: DateTime(2026, 11, 4), time: 1800, trackingType: 'Time Based'),
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 4), weight: 100, reps: 5),
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 4), weight: 100, reps: 5),
+        _set('Thing', 'Mobility', at: DateTime(2026, 11, 5), reps: 10),
+      ], b);
+      expect(map.rows, [...statsCategories, 'Mobility']);
+      expect(map.cells[map.rows.indexOf('Chest')][2], 2);
+      expect(map.cells[map.rows.indexOf('Cardio')][2], 1);
+      expect(map.cells[map.rows.indexOf('Mobility')][3], 1);
+    });
+  });
+
+  test('number formatting', () {
+    expect(formatStatNumber(980.4), '980');
+    expect(formatStatNumber(12450), '12,450');
+    expect(formatStatNumber(124300), '124k');
+    expect(formatSeconds(4800), '1h 20m');
+    expect(formatSeconds(2700), '45m');
+    expect(formatSeconds(30), '30s');
+  });
+}

@@ -1,77 +1,40 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/utils/volume_utils.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/constants/spacing.dart';
 import 'package:gym_app_winter/widgets/insight_card.dart';
 
-/// Displays the top 5 most-trained exercises ranked by total all-time volume.
-/// Accepts the full [logs] list and derives its own data internally.
+/// Lifts ranked by kg volume for the selected period. Timed work is
+/// excluded (seconds aren't kilograms; the summary shows it instead).
 class TopExercisesCard extends StatelessWidget {
-  final List<LogWithWorkoutAndExercise> logs;
-  final double? bodyweightKg;
+  final List<RankedExercise> ranked;
+  final String periodLabel;
 
-  const TopExercisesCard({super.key, required this.logs, this.bodyweightKg});
+  const TopExercisesCard({super.key, required this.ranked, required this.periodLabel});
 
   @override
   Widget build(BuildContext context) {
     final brandPurple = Theme.of(context).colorScheme.primary;
-
-    // Aggregate volume and set count per exercise
-    final Map<String, double> exerciseVolumes = {};
-    final Map<String, int> exerciseSets = {};
-
-    for (var item in logs) {
-      final name = item.exercise.name;
-      final tType = item.exercise.trackingType?.toLowerCase() ?? '';
-      final cat = item.exercise.category.toLowerCase();
-      final isTimed = tType == 'time based' ||
-          tType == 'timed' ||
-          cat == 'timed' ||
-          cat == 'cardio';
-      final vol = isTimed
-          ? (item.log.time?.toDouble() ?? 0.0)
-          : calcSetVolume(
-              weight: item.log.weight,
-              reps: item.log.reps,
-              trackingType: item.exercise.trackingType,
-              category: item.exercise.category,
-              exerciseType: item.exercise.exerciseType,
-              bodyweightKg: bodyweightKg,
-            );
-
-      exerciseVolumes[name] = (exerciseVolumes[name] ?? 0.0) + vol;
-      exerciseSets[name] = (exerciseSets[name] ?? 0) + 1;
-    }
-
-    final sorted = exerciseVolumes.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final top5 = sorted.take(5).toList();
-    final maxVol = top5.isEmpty ? 1.0 : top5.first.value;
+    final maxVol = ranked.isEmpty ? 1.0 : ranked.first.volumeKg;
 
     return InsightCard(
-      title: 'Top 5 Exercises',
+      title: 'Top Exercises',
       icon: Icons.bar_chart_rounded,
-      subtitle: 'By total volume (all time)',
-      child: logs.isEmpty
-          ? const StatsEmptyState(message: 'No workout data yet')
+      subtitle: 'By volume lifted · $periodLabel',
+      child: ranked.isEmpty
+          ? const StatsEmptyState(message: 'No weighted sets in this period')
           : Column(
-              children: top5.asMap().entries.map((entry) {
-                final index = entry.key;
-                final e = entry.value;
-                final fraction = (e.value / maxVol).clamp(0.04, 1.0);
-                final sets = exerciseSets[e.key] ?? 0;
-                return _RankedBarRow(
-                  rank: index + 1,
-                  label: e.key,
-                  sublabel: '$sets sets',
-                  fraction: fraction,
-                  value: e.value >= 1000
-                      ? '${(e.value / 1000).toStringAsFixed(1)}k'
-                      : e.value.toStringAsFixed(0),
-                  accentColor: brandPurple,
-                );
-              }).toList(),
+              children: [
+                for (var i = 0; i < ranked.length; i++)
+                  _RankedBarRow(
+                    rank: i + 1,
+                    label: ranked[i].name,
+                    sublabel: ranked[i].sets == 1 ? '1 set' : '${ranked[i].sets} sets',
+                    fraction: (ranked[i].volumeKg / maxVol).clamp(0.04, 1.0),
+                    value: '${formatStatNumber(ranked[i].volumeKg)} kg',
+                    accentColor: brandPurple,
+                  ),
+              ],
             ),
     );
   }

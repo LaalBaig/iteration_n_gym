@@ -1,55 +1,37 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/constants/spacing.dart';
 import 'package:gym_app_winter/widgets/insight_card.dart';
 
-/// Displays the top 5 heaviest single lifts across all exercises (all time).
+/// The 5 heaviest single lifts (all time, whatever period is selected).
 /// The #1 entry is highlighted with a trophy icon and accent colouring.
 class PersonalRecordsCard extends StatelessWidget {
-  final List<LogWithWorkoutAndExercise> logs;
+  final List<PersonalRecord> records;
 
-  const PersonalRecordsCard({super.key, required this.logs});
+  const PersonalRecordsCard({super.key, required this.records});
 
   @override
   Widget build(BuildContext context) {
     final brandPurple = Theme.of(context).colorScheme.primary;
 
-    // Find the heaviest logged weight per exercise
-    final Map<String, double> personalRecords = {};
-    final Map<String, String> prCategory = {};
-
-    for (var item in logs) {
-      final name = item.exercise.name;
-      final weight = item.log.weight;
-      if (weight > 0 && weight > (personalRecords[name] ?? 0.0)) {
-        personalRecords[name] = weight;
-        prCategory[name] = item.exercise.category;
-      }
-    }
-
-    final sorted = personalRecords.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final top5 = sorted.take(5).toList();
-
     return InsightCard(
       title: 'Personal Records',
       icon: Icons.emoji_events_rounded,
-      subtitle: 'Heaviest weight lifted per exercise',
-      child: top5.isEmpty
+      subtitle: 'Heaviest set per exercise · All time',
+      child: records.isEmpty
           ? const StatsEmptyState(message: 'Log weighted exercises to see PRs')
           : Column(
-              children: top5.asMap().entries.map((entry) {
-                final index = entry.key;
-                final e = entry.value;
-                return _PRRow(
-                  rank: index + 1,
-                  exerciseName: e.key,
-                  category: prCategory[e.key] ?? '',
-                  weight: e.value,
-                  accentColor: brandPurple,
-                );
-              }).toList(),
+              children: [
+                for (var i = 0; i < records.length; i++)
+                  _PRRow(
+                    rank: i + 1,
+                    exerciseName: records[i].name,
+                    category: records[i].category,
+                    weight: records[i].weightKg,
+                    accentColor: brandPurple,
+                  ),
+              ],
             ),
     );
   }

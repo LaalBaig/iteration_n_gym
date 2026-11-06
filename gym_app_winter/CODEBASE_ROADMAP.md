@@ -71,7 +71,7 @@ Top-level UI pages, one per route. Full list:
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
 - **`workout_tab.dart`**: The Workouts tab — shows recent workouts, start options.
 - **`exercises_tab_landing.dart`**: The Exercises tab — browseable exercise catalog.
-- **`stats_tab.dart`**: Stats tab — workout analytics and volume charts.
+- **`stats_tab.dart`**: Stats tab — one period selector (week/month/year/all) drives every card except Personal Records (all time). Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
 - **`active_workout_screen.dart`**: The live workout session view.
 - **`add_exercise_screen.dart`**: Search and add exercises to an active workout.
@@ -102,7 +102,8 @@ Reusable UI components. Organized by concern:
 - `personal_records_card.dart`: Displays personal records per exercise.
 - `top_exercises_card.dart`: Shows most-performed exercises by volume.
 - `muscle_group_focus_card.dart`: Breakdown of training focus by muscle group.
-- `muscle_volume_heatmap.dart`: Visual heatmap of muscle volume trained.
+- `muscle_volume_heatmap.dart`: Heatmap of **sets** per category per time column (sets keep one unit across lifting and cardio).
+- `volume_trend_card.dart`: kg lifted per column of the selected period.
 - `progress_chart.dart`: Line/bar chart for tracking progress over time.
 
 **Lists / Tiles**
@@ -111,7 +112,6 @@ Reusable UI components. Organized by concern:
 - `workout_summary_card.dart`: Card summarizing a completed workout.
 
 **Layout / Shared**
-- `app_card.dart`: Base card component with consistent styling used across the app.
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
 - `workout_button_top.dart`: Top-of-screen workout action button.
@@ -160,5 +160,5 @@ Routines are stored in the `Routines` and `RoutineExercises` tables. Users can c
 - **Adding a new UI screen:** Create it in `/screens`, add its route to `app_router.dart`, navigate with `GoRouter.of(context).push('/your_route')`.
 - **Altering the database schema:** Update table definitions in `database.dart`, then run `dart run build_runner build` to regenerate `database.g.dart`.
 - **Adding a new workout metric or rule:** Modify `workout_manager.dart` — it is the centralized brain for all active workout logic.
-- **Adding a stats insight widget:** Build it on top of `insight_card.dart` and place it in `stats_tab.dart`.
+- **Adding a stats insight widget:** Put the maths in `stats_utils.dart` (tested), build the widget on `insight_card.dart`, and add it to `stats_tab._buildCards`. Never add kg and seconds together.
 - **Styling new components:** Always use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension from `main.dart` to support dark/light mode seamlessly.

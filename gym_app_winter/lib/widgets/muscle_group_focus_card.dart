@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/constants/spacing.dart';
 import 'package:gym_app_winter/widgets/insight_card.dart';
 
-/// Displays a breakdown of the top 5 most-trained muscle categories,
-/// showing each one's percentage share of total sets logged (all time).
+/// The top 5 most-trained categories in the selected period, each with its
+/// share of all sets logged in that period.
 class MuscleGroupFocusCard extends StatelessWidget {
-  final List<LogWithWorkoutAndExercise> logs;
+  /// Sets per category, most-trained first (see `setsByCategory`).
+  final List<MapEntry<String, int>> categories;
+  final String periodLabel;
 
-  const MuscleGroupFocusCard({super.key, required this.logs});
+  const MuscleGroupFocusCard({super.key, required this.categories, required this.periodLabel});
 
   @override
   Widget build(BuildContext context) {
@@ -17,26 +18,16 @@ class MuscleGroupFocusCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final brandPurple = colorScheme.primary;
 
-    // Aggregate set count per category
-    final Map<String, int> categoryCount = {};
-    for (var item in logs) {
-      final cat = item.exercise.category;
-      if (cat.isNotEmpty) {
-        categoryCount[cat] = (categoryCount[cat] ?? 0) + 1;
-      }
-    }
-
-    final sorted = categoryCount.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final top5 = sorted.take(5).toList();
-    final totalSets = top5.fold<int>(0, (s, e) => s + e.value);
+    final top5 = categories.take(5).toList();
+    // Share of all sets in the period, not just of the top 5.
+    final totalSets = categories.fold<int>(0, (s, e) => s + e.value);
 
     return InsightCard(
       title: 'Muscle Group Focus',
       icon: Icons.accessibility_new_rounded,
-      subtitle: 'Sets per category (all time)',
-      child: logs.isEmpty
-          ? const StatsEmptyState(message: 'No workout data yet')
+      subtitle: 'Share of sets · $periodLabel',
+      child: categories.isEmpty
+          ? const StatsEmptyState(message: 'Nothing logged in this period')
           : Column(
               children: [
                 ...top5.map((e) {
@@ -48,10 +39,10 @@ class MuscleGroupFocusCard extends StatelessWidget {
                     accentColor: brandPurple,
                   );
                 }),
-                if (sorted.length > 5) ...[
+                if (categories.length > 5) ...[
                   SizedBox(height: AppSpacing.sm),
                   Text(
-                    '+ ${sorted.length - 5} more categories',
+                    '+ ${categories.length - 5} more categories',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -109,18 +100,23 @@ class _MuscleGroupRow extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      muscle,
-                      style: TextStyle(
-                        fontSize: ResponsiveHelper.sp(13),
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
+                    Expanded(
+                      child: Text(
+                        muscle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: ResponsiveHelper.sp(13),
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface,
+                        ),
                       ),
                     ),
+                    SizedBox(width: AppSpacing.sm),
                     Row(
                       children: [
                         Text(
-                          '$sets sets',
+                          sets == 1 ? '1 set' : '$sets sets',
                           style: TextStyle(
                             fontSize: ResponsiveHelper.sp(12),
                             color: colorScheme.onSurfaceVariant,
