@@ -145,6 +145,10 @@ class _LogSetCardState extends State<LogSetCard> {
   final List<_SetData> _sets = [];
   List<ExerciseLog> _previousLogs = [];
   String _exerciseNote = '';
+
+  /// Live workout only: the last note left on this exercise, shown greyed
+  /// out while this session's note is empty.
+  String? _lastNote;
   final TextEditingController _noteController = TextEditingController();
 
   Map<int, int> _repMaxes = {};
@@ -187,6 +191,7 @@ class _LogSetCardState extends State<LogSetCard> {
     
     if (widget.onChanged == null) {
       _exerciseNote = WorkoutManager().getNoteForExercise(widget.exerciseName);
+      _loadLastNote();
     } else {
       _exerciseNote = widget.note ?? '';
     }
@@ -271,6 +276,15 @@ class _LogSetCardState extends State<LogSetCard> {
     }
     _noteController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadLastNote() async {
+    try {
+      final note = await DatabaseService().db.latestNoteForExercise(widget.exerciseName);
+      if (mounted && note != null) setState(() => _lastNote = note);
+    } catch (e) {
+      debugPrint('Loading last note failed: $e');
+    }
   }
 
   void _loadPreviousLogs() async {
@@ -912,7 +926,7 @@ class _LogSetCardState extends State<LogSetCard> {
                   maxLines: 4,
                   style: TextStyle(fontSize: ResponsiveHelper.sp(15), color: colorScheme.onSurface),
                   decoration: InputDecoration(
-                    hintText: "e.g. felt strong, wide grip, paused reps...",
+                    hintText: _lastNote != null ? "Last: $_lastNote" : "e.g. felt strong, wide grip, paused reps...",
                     hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
                     filled: true,
                     fillColor: colorScheme.surfaceContainerHighest,
@@ -1082,7 +1096,11 @@ class _LogSetCardState extends State<LogSetCard> {
                 child: Row(
                   children: [
                     Icon(
-                      _exerciseNote.isNotEmpty ? Icons.notes_rounded : Icons.add_comment_outlined,
+                      _exerciseNote.isNotEmpty
+                          ? Icons.notes_rounded
+                          : _lastNote != null
+                              ? Icons.history_rounded
+                              : Icons.add_comment_outlined,
                       size: ResponsiveHelper.w(14),
                       color: _exerciseNote.isNotEmpty
                           ? brandPurple
@@ -1091,7 +1109,11 @@ class _LogSetCardState extends State<LogSetCard> {
                     SizedBox(width: ResponsiveHelper.w(6)),
                     Expanded(
                       child: Text(
-                        _exerciseNote.isNotEmpty ? _exerciseNote : "Add note...",
+                        _exerciseNote.isNotEmpty
+                            ? _exerciseNote
+                            : _lastNote != null
+                                ? "Last: $_lastNote"
+                                : "Add note...",
                         style: TextStyle(
                           fontSize: ResponsiveHelper.sp(13),
                           color: _exerciseNote.isNotEmpty

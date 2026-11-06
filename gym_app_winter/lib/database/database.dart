@@ -581,6 +581,20 @@ class AppDatabase extends _$AppDatabase {
     return (select(exerciseLogs)..where((_) => _logsFor(id, name))).get();
   }
 
+  /// The most recent non-empty note left on [name] (by workout start time),
+  /// shown greyed out as a reminder when logging it again.
+  Future<String?> latestNoteForExercise(String name) async {
+    final id = await resolveExerciseId(name);
+    final query = select(exerciseLogs).join([
+      innerJoin(workouts, workouts.id.equalsExp(exerciseLogs.workoutId)),
+    ])
+      ..where(_logsFor(id, name) & exerciseLogs.notes.isNotNull() & exerciseLogs.notes.trim().equals('').not())
+      ..orderBy([OrderingTerm.desc(workouts.startTime)])
+      ..limit(1);
+    final row = await query.getSingleOrNull();
+    return row?.readTable(exerciseLogs).notes?.trim();
+  }
+
   Stream<List<ExerciseLogWithWorkout>> watchLogsWithWorkoutForExercise(String name) async* {
     final id = await resolveExerciseId(name);
     final query = select(exerciseLogs).join([

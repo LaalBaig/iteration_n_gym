@@ -7,6 +7,7 @@ import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/screens/workout_detail_screen.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
 import 'package:gym_app_winter/screens/see_all_history_screen.dart';
+import 'package:gym_app_winter/screens/exercise_notes_screen.dart';
 import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/screens/workout_history_screen.dart';
@@ -108,6 +109,12 @@ class AppRouter {
             exerciseName: state.pathParameters['exerciseName'] ?? '',
           );
         },
+      ),
+      GoRoute(
+        path: '/exercise_notes/:exerciseName',
+        builder: (context, state) => ExerciseNotesScreen(
+          exerciseName: state.pathParameters['exerciseName'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/save_workout',

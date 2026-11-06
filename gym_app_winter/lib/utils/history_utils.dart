@@ -111,3 +111,24 @@ List<WorkoutWithLogs> filterHistory(
     return words.every(haystack.contains);
   }).toList();
 }
+
+/// A note left on one exercise in one workout.
+class ExerciseNote {
+  const ExerciseNote({required this.workoutId, required this.date, required this.text});
+  final String workoutId;
+  final DateTime date;
+  final String text;
+}
+
+/// One note per workout (notes live on set 1), keeping [logs]' order:
+/// newest first, as `watchLogsWithWorkoutForExercise` returns them.
+List<ExerciseNote> exerciseNotes(List<ExerciseLogWithWorkout> logs) {
+  final seen = <String>{};
+  final notes = <ExerciseNote>[];
+  for (final item in logs) {
+    final text = item.log.notes?.trim() ?? '';
+    if (text.isEmpty || !seen.add(item.workout.id)) continue;
+    notes.add(ExerciseNote(workoutId: item.workout.id, date: item.workout.startTime, text: text));
+  }
+  return notes;
+}

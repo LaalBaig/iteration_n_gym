@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/widgets/exercise_note_tile.dart';
 import 'package:gym_app_winter/widgets/history_tile.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
@@ -151,8 +153,10 @@ class _ExercisePageState extends State<ExercisePage> {
                   note: set1.log.notes,
                 );
               }).toList();
+              final notes = exerciseNotes(logs);
 
               return ListView(
+                padding: EdgeInsets.only(bottom: ResponsiveHelper.h(32)),
                 children: [
                   Row(
                     children: [
@@ -311,12 +315,58 @@ class _ExercisePageState extends State<ExercisePage> {
                       ),
                     ],
                   ),
+                  _buildNotesSection(context, notes),
                 ],
               );
             }
           ),
         ),
       ),
+    );
+  }
+
+  /// The three latest notes, with "See All" once there are more.
+  Widget _buildNotesSection(BuildContext context, List<ExerciseNote> notes) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(height: ResponsiveHelper.h(24)),
+        Row(
+          children: [
+            Text(
+              "Notes",
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontSize: 24,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            if (notes.length > 3)
+              BouncingButton(
+                onTap: () => context.push('/exercise_notes/${Uri.encodeComponent(widget.exerciseName)}'),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(12, 6, 0, 0),
+                  child: Text(
+                    "See All (${notes.length})",
+                    style: TextStyle(
+                      fontSize: ResponsiveHelper.sp(16),
+                      fontWeight: FontWeight.w400,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        SizedBox(height: ResponsiveHelper.h(12)),
+        if (notes.isEmpty)
+          Text(
+            "Notes you add during a workout show up here.",
+            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: ResponsiveHelper.sp(14)),
+          )
+        else
+          for (final note in notes.take(3)) ExerciseNoteTile(note: note),
+      ],
     );
   }
 }

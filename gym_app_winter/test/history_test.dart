@@ -216,4 +216,43 @@ void main() {
       });
     });
   });
+
+  group('exercise notes', () {
+    ExerciseLogWithWorkout entry(String workoutId, DateTime start, int set, String? note) => ExerciseLogWithWorkout(
+          log: ExerciseLog(
+            id: set, workoutId: workoutId, exerciseName: 'Bench', setNumber: set, weight: 60, reps: 5, notes: note,
+          ),
+          workout: Workout(id: workoutId, startTime: start, isStandalone: false),
+        );
+
+    test('one note per workout, newest first, blanks skipped', () {
+      final notes = exerciseNotes([
+        entry('w3', DateTime(2026, 11, 5), 1, '  Wide grip '),
+        entry('w3', DateTime(2026, 11, 5), 2, 'Wide grip'),
+        entry('w2', DateTime(2026, 11, 3), 1, '   '),
+        entry('w1', DateTime(2026, 11, 1), 1, 'Shoulder twinge'),
+      ]);
+      expect(notes.map((n) => (n.workoutId, n.text)), [('w3', 'Wide grip'), ('w1', 'Shoulder twinge')]);
+    });
+
+    test('latestNoteForExercise picks the newest workout, not the newest row', () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.addExercise(ExercisesCompanion.insert(id: 'bench', name: 'Bench', category: 'Chest', lastLog: ''));
+      expect(await db.latestNoteForExercise('Bench'), isNull);
+      // Inserted out of order: an edited workout moved later in time.
+      for (final (id, start, note) in [
+        ('late', DateTime(2026, 11, 5), 'Paused reps'),
+        ('early', DateTime(2026, 11, 1), 'Old note'),
+        ('blank', DateTime(2026, 11, 6), '  '),
+      ]) {
+        await db.insertWorkout(WorkoutsCompanion.insert(id: id, startTime: start));
+        await db.insertExerciseLog(ExerciseLogsCompanion.insert(
+          workoutId: id, exerciseId: const Value('bench'), exerciseName: 'Bench', setNumber: 1, weight: 60, reps: 5,
+          notes: Value(note),
+        ));
+      }
+      expect(await db.latestNoteForExercise('Bench'), 'Paused reps');
+    });
+  });
 }
