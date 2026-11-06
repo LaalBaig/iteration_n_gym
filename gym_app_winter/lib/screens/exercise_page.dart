@@ -9,7 +9,6 @@ import 'package:gym_app_winter/widgets/progress_chart.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:drift/drift.dart' hide Column;
-import 'package:intl/intl.dart';
 import 'package:gym_app_winter/widgets/rest_timer_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -240,7 +239,7 @@ class _ExercisePageState extends State<ExercisePage> {
                           id: Value(exercise.id),
                           name: Value(exercise.name),
                           category: Value(exercise.category),
-                          lastLog: Value(DateFormat('d MMM h:mm a').format(DateTime.now())),
+                          lastLog: Value(AppDatabase.formatLastLog(DateTime.now())),
                           exerciseType: Value(exercise.exerciseType),
                           trackingType: Value(exercise.trackingType),
                         ),

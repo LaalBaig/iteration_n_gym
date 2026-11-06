@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_sqflite/drift_sqflite.dart';
+import 'package:intl/intl.dart';
 
 part 'database.g.dart'; // This will be generated
 
@@ -429,6 +430,92 @@ class AppDatabase extends _$AppDatabase {
     await transaction(() async {
       await (delete(exerciseLogs)..where((t) => t.workoutId.equals(workoutId))).go();
       await (delete(workouts)..where((t) => t.id.equals(workoutId))).go();
+      await refreshLastLogs();
+    });
+  }
+
+  /// Format of `Exercises.lastLog`, e.g. "3 Nov 7:05 PM".
+  static String formatLastLog(DateTime at) => DateFormat('d MMM h:mm a').format(at);
+
+  /// Recomputes every exercise's "last logged" label from the history that
+  /// remains, so deleting or editing workouts can't leave stale dates. Only
+  /// rows whose label actually changes are written.
+  Future<void> refreshLastLogs() async {
+    final latest = coalesce([workouts.endTime, workouts.startTime]).max();
+    final query = selectOnly(exerciseLogs).join([
+      innerJoin(workouts, workouts.id.equalsExp(exerciseLogs.workoutId)),
+    ])
+      ..addColumns([exerciseLogs.exerciseId, latest])
+      ..where(exerciseLogs.exerciseId.isNotNull())
+      ..groupBy([exerciseLogs.exerciseId]);
+    final latestById = {
+      for (final row in await query.get()) row.read(exerciseLogs.exerciseId)!: row.read(latest),
+    };
+
+    for (final exercise in await select(exercises).get()) {
+      final at = latestById[exercise.id];
+      final label = at == null ? '' : formatLastLog(at);
+      if (label != exercise.lastLog) {
+        await (update(exercises)..where((t) => t.id.equals(exercise.id)))
+            .write(ExercisesCompanion(lastLog: Value(label)));
+      }
+    }
+  }
+
+  /// Non-standalone workouts, newest first, each with its sets in the
+  /// order they were logged.
+  Stream<List<WorkoutWithLogs>> watchWorkoutsWithLogs() {
+    final query = select(workouts).join([
+      leftOuterJoin(exerciseLogs, exerciseLogs.workoutId.equalsExp(workouts.id)),
+    ])
+      ..where(workouts.isStandalone.equals(false))
+      ..orderBy([OrderingTerm.desc(workouts.startTime), OrderingTerm.asc(exerciseLogs.id)]);
+    return query.watch().map(_groupWorkoutRows);
+  }
+
+  Stream<WorkoutWithLogs?> watchWorkoutWithLogs(String workoutId) {
+    final query = select(workouts).join([
+      leftOuterJoin(exerciseLogs, exerciseLogs.workoutId.equalsExp(workouts.id)),
+    ])
+      ..where(workouts.id.equals(workoutId))
+      ..orderBy([OrderingTerm.asc(exerciseLogs.id)]);
+    return query.watch().map((rows) {
+      final grouped = _groupWorkoutRows(rows);
+      return grouped.isEmpty ? null : grouped.first;
+    });
+  }
+
+  List<WorkoutWithLogs> _groupWorkoutRows(List<TypedResult> rows) {
+    final byId = <String, WorkoutWithLogs>{};
+    for (final row in rows) {
+      final workout = row.readTable(workouts);
+      final entry = byId.putIfAbsent(workout.id, () => WorkoutWithLogs(workout: workout, logs: []));
+      final log = row.readTableOrNull(exerciseLogs);
+      if (log != null) entry.logs.add(log);
+    }
+    return byId.values.toList();
+  }
+
+  /// Saves an edited past workout: its times/description, and its sets
+  /// replaced wholesale by [logs] (in display order), in one transaction.
+  Future<void> updateWorkoutWithLogs({
+    required String workoutId,
+    required DateTime startTime,
+    required DateTime endTime,
+    required String? description,
+    required List<ExerciseLogsCompanion> logs,
+  }) async {
+    await transaction(() async {
+      await (update(workouts)..where((t) => t.id.equals(workoutId))).write(WorkoutsCompanion(
+        startTime: Value(startTime),
+        endTime: Value(endTime),
+        description: Value(description),
+      ));
+      await (delete(exerciseLogs)..where((t) => t.workoutId.equals(workoutId))).go();
+      for (final log in logs) {
+        await into(exerciseLogs).insert(log.copyWith(workoutId: Value(workoutId)));
+      }
+      await refreshLastLogs();
     });
   }
 
@@ -436,9 +523,7 @@ class AppDatabase extends _$AppDatabase {
     await transaction(() async {
       await delete(exerciseLogs).go();
       await delete(workouts).go();
-      await (update(exercises)).write(
-        const ExercisesCompanion(lastLog: Value('')),
-      );
+      await refreshLastLogs();
     });
   }
   Future<void> restoreWorkout(Workout workout, List<ExerciseLog> logs) async {
@@ -447,6 +532,7 @@ class AppDatabase extends _$AppDatabase {
       for (final log in logs) {
         await into(exerciseLogs).insert(log, mode: InsertMode.insertOrReplace);
       }
+      await refreshLastLogs();
     });
   }
   
@@ -565,6 +651,25 @@ class ExerciseLogWithWorkout {
   final Workout workout;
 
   ExerciseLogWithWorkout({required this.log, required this.workout});
+}
+
+class WorkoutWithLogs {
+  final Workout workout;
+  final List<ExerciseLog> logs;
+
+  WorkoutWithLogs({required this.workout, required this.logs});
+
+  /// Exercise names in the order they were logged.
+  List<String> get exerciseNames => {for (final l in logs) l.exerciseName}.toList();
+
+  /// Sets grouped by exercise, keeping logged order.
+  Map<String, List<ExerciseLog>> get logsByExercise {
+    final map = <String, List<ExerciseLog>>{};
+    for (final l in logs) {
+      map.putIfAbsent(l.exerciseName, () => []).add(l);
+    }
+    return map;
+  }
 }
 
 class MuscleTarget {

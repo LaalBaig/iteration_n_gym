@@ -4,7 +4,7 @@ import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
-import 'package:gym_app_winter/screens/workout_page.dart';
+import 'package:gym_app_winter/screens/workout_detail_screen.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
 import 'package:gym_app_winter/screens/see_all_history_screen.dart';
 import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
@@ -66,8 +66,11 @@ class AppRouter {
         builder: (context, state) => const RecentlyDeletedScreen(),
       ),
       GoRoute(
-        path: '/workout_page',
-        builder: (context, state) => const WorkoutPage(),
+        path: '/workout/:workoutId',
+        builder: (context, state) => WorkoutDetailScreen(
+          workoutId: state.pathParameters['workoutId']!,
+          startEditing: state.uri.queryParameters['edit'] == '1',
+        ),
       ),
       GoRoute(
         path: '/active_workout',

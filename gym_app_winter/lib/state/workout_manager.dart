@@ -7,8 +7,9 @@ import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
-import 'package:intl/intl.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// What adding an exercise to the workout would change in the `Exercises`
@@ -136,30 +137,15 @@ class WorkoutManager extends ChangeNotifier {
       _hasSetValues(exerciseName, set);
 
   bool _hasSetValues(String exerciseName, Map<String, dynamic> set) {
-    final weight = (set['weight'] as int?) ?? 0;
-    final reps = (set['reps'] as int?) ?? 0;
-    final time = (set['time'] as int?) ?? 0;
-
-    final exercise = _activeExercises.firstWhere(
-      (e) => e.name == exerciseName,
-      orElse: () => Exercise(id: '', name: '', lastLog: '', category: ''),
-    );
-
-    if (exercise.id.isNotEmpty) {
-      final tType = exercise.trackingType?.toLowerCase();
-      final eType = exercise.exerciseType?.toLowerCase();
-      final cat = exercise.category.toLowerCase();
-
-      if (tType == 'time based' || tType == 'timed' || cat == 'timed' || cat == 'cardio') {
-        return time > 0 || weight > 0;
-      } else if (eType == 'bodyweight' || cat == 'bodyweight') {
-        return reps > 0;
-      } else {
-        return weight > 0 && reps > 0;
-      }
-    }
-
-    return weight > 0 && reps > 0;
+    final exercise = _activeExercises.where((e) => e.name == exerciseName).firstOrNull;
+    final variant = exercise == null
+        ? LogSetCardVariant.weighted
+        : variantFor(
+            trackingType: exercise.trackingType,
+            exerciseType: exercise.exerciseType,
+            category: exercise.category,
+          );
+    return setHasValues(variant, set);
   }
 
   int get completedSetsCount {
@@ -500,7 +486,7 @@ class WorkoutManager extends ChangeNotifier {
       ),
     );
 
-    final formattedDate = DateFormat('d MMM h:mm a').format(end);
+    final formattedDate = AppDatabase.formatLastLog(end);
 
     // Save all logs
     final keys = exerciseOrder ?? _workoutLogs.keys.toList();

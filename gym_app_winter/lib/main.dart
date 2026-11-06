@@ -33,6 +33,12 @@ void main() async {
   _backfillExerciseMetadata().catchError((e) {
     debugPrint('Exercise metadata backfill failed: $e');
   });
+
+  // Repairs "last logged" dates left stale by workouts deleted before this
+  // was kept in sync.
+  DatabaseService().db.refreshLastLogs().catchError((e) {
+    debugPrint('Refreshing last-logged dates failed: $e');
+  });
 }
 
 Future<void> _backfillExerciseMetadata() async {

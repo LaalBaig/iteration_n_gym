@@ -50,4 +50,5 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - Timed sets: only mark `isCompleted` when duration ≥ 1000 ms, or zero-length sets leak into the DB.
 - A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16).
 - Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
+- Widget tests that touch the DB: use `AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true))` and do DB work inside `tester.runAsync`, or `db.close()` hangs the test forever.
 - Exercise metadata (`exerciseType`/`trackingType`) can be null on old rows; `backfillExerciseMetadata()` repairs at startup — preserve that path.

@@ -6,6 +6,7 @@ import 'package:gym_app_winter/widgets/workout_button_top.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
@@ -20,6 +21,8 @@ class WorkoutsTab extends StatefulWidget {
 }
 
 class _WorkoutsTabState extends State<WorkoutsTab> {
+  final Stream<List<WorkoutWithLogs>> _historyStream = DatabaseService().db.watchWorkoutsWithLogs();
+
   //   final TextEditingController _controller = TextEditingController();
 
   void _showRoutineOptions(BuildContext context, RoutineWithExercises routine) {
@@ -154,31 +157,17 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Track Workouts',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 32,
-                    color: colorScheme.onSurface,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(
-                    Icons.history,
-                    color: colorScheme.onSurface,
-                    size: ResponsiveHelper.w(28),
-                  ),
-                  onPressed: () {
-                    context.push('/workout_history');
-                  },
-                ),
-              ],
+            child: Text(
+              'Track Workouts',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontSize: 32,
+                color: colorScheme.onSurface,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
           const WorkoutButtonTop(),
+          _buildHistorySection(context),
           Padding(
             padding: EdgeInsets.fromLTRB(24, 24, 24, 12),
             child: Text(
@@ -403,6 +392,125 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
                 );
               },
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "History" header + the most recent workout as a one-line tile. Kept to
+  /// a single row so My Routines keeps its room on small screens.
+  Widget _buildHistorySection(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "History",
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: 20,
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => context.push('/workout_history'),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(4)),
+                  child: Text(
+                    "See all ›",
+                    style: TextStyle(
+                      fontSize: ResponsiveHelper.sp(15),
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: ResponsiveHelper.h(12)),
+          StreamBuilder<List<WorkoutWithLogs>>(
+            stream: _historyStream,
+            builder: (context, snapshot) {
+              final latest = (snapshot.data ?? const <WorkoutWithLogs>[]).firstOrNull;
+              final String title;
+              final String subtitle;
+              if (latest == null) {
+                title = "No workouts yet";
+                subtitle = "Finished workouts show up here";
+              } else {
+                final names = latest.exerciseNames;
+                final sets = latest.logs.length;
+                title = "Last: ${DateFormat('EEEE, MMM d').format(latest.workout.startTime)}";
+                subtitle = [
+                  if (names.isNotEmpty)
+                    names.length <= 2 ? names.join(', ') : '${names.first} +${names.length - 1} more',
+                  sets == 1 ? '1 set' : '$sets sets',
+                ].join(' • ');
+              }
+              return BouncingButton(
+                onTap: () => latest == null
+                    ? context.push('/workout_history')
+                    : context.push('/workout/${Uri.encodeComponent(latest.workout.id)}'),
+                child: Container(
+                  padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(12), horizontal: ResponsiveHelper.w(12)),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
+                    border: Border.all(color: colorScheme.outlineVariant, width: 1.0),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
+                        ),
+                        child: Icon(Icons.history, color: colorScheme.primary, size: ResponsiveHelper.w(22)),
+                      ),
+                      SizedBox(width: ResponsiveHelper.w(12)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: ResponsiveHelper.sp(15),
+                                fontWeight: FontWeight.bold,
+                                color: colorScheme.onSurface,
+                              ),
+                            ),
+                            SizedBox(height: ResponsiveHelper.h(2)),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: ResponsiveHelper.sp(13),
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant, size: ResponsiveHelper.w(22)),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
