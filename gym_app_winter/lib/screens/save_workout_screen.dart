@@ -16,15 +16,19 @@ class SaveWorkoutScreen extends StatefulWidget {
 class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
   final TextEditingController _descriptionController = TextEditingController();
 
-  DateTime? _adjustedDate;
-  int? _adjustedDurationSeconds;
+  // Start comes from when the workout was started; end is fixed at the moment
+  // this screen opens. Editing start shifts the whole session (keeping its
+  // length), editing end or duration changes the length.
+  late DateTime _start;
+  late DateTime _end;
+
+  int get _durationSeconds => _end.difference(_start).inSeconds;
 
   @override
   void initState() {
     super.initState();
-    final manager = WorkoutManager();
-    _adjustedDate = manager.startTime;
-    _adjustedDurationSeconds = manager.elapsedSeconds;
+    _end = DateTime.now();
+    _start = WorkoutManager().startTime ?? _end;
   }
 
   @override
@@ -34,8 +38,7 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
   }
 
   Future<void> _selectDateTime(BuildContext context) async {
-    final manager = WorkoutManager();
-    final initialDate = _adjustedDate ?? manager.startTime ?? DateTime.now();
+    final initialDate = _start;
 
     final DateTime? pickedDate = await showDatePicker(
       context: context,
@@ -72,14 +75,16 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
       );
 
       if (pickedTime != null) {
+        final length = _end.difference(_start);
         setState(() {
-          _adjustedDate = DateTime(
+          _start = DateTime(
             pickedDate.year,
             pickedDate.month,
             pickedDate.day,
             pickedTime.hour,
             pickedTime.minute,
           );
+          _end = _start.add(length);
         });
       }
     }
@@ -88,9 +93,7 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
   void _showDurationPickerDialog(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final manager = WorkoutManager();
-
-    final currentTotalSeconds = _adjustedDurationSeconds ?? manager.elapsedSeconds;
+    final currentTotalSeconds = _durationSeconds;
     final currentHours = currentTotalSeconds ~/ 3600;
     final currentMinutes = (currentTotalSeconds % 3600) ~/ 60;
     final currentSeconds = currentTotalSeconds % 60;
@@ -221,9 +224,10 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
                 final hr = int.tryParse(hoursController.text) ?? 0;
                 final min = int.tryParse(minutesController.text) ?? 0;
                 final sec = int.tryParse(secondsController.text) ?? 0;
-                setState(() {
-                  _adjustedDurationSeconds = (hr * 3600) + (min * 60) + sec;
-                });
+                final total = (hr * 3600) + (min * 60) + sec;
+                if (total > 0) {
+                  setState(() => _end = _start.add(Duration(seconds: total)));
+                }
                 Navigator.pop(dialogContext);
               },
               child: Text(
@@ -239,6 +243,19 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
 
 
 
+  Future<void> _selectEndTime(BuildContext context) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_end),
+      helpText: "WORKOUT ENDED AT",
+    );
+    if (picked == null) return;
+    var end = DateTime(_start.year, _start.month, _start.day, picked.hour, picked.minute);
+    // An end earlier than the start means the session ran past midnight.
+    if (!end.isAfter(_start)) end = end.add(const Duration(days: 1));
+    setState(() => _end = end);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -246,14 +263,16 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
     final manager = WorkoutManager();
 
     // Formatting duration as Xmin or Xh Ymin
-    final totalSeconds = _adjustedDurationSeconds ?? manager.elapsedSeconds;
+    final totalSeconds = _durationSeconds;
     final durationHours = totalSeconds ~/ 3600;
     final durationMinutes = (totalSeconds % 3600) ~/ 60;
     final durationStr = durationHours > 0
         ? "${durationHours}h ${durationMinutes}min"
         : "${durationMinutes}min";
 
-    final formattedDate = DateFormat('d MMM yyyy, h:mm a').format(_adjustedDate ?? manager.startTime ?? DateTime.now());
+    final formattedStart = DateFormat('EEE d MMM, h:mm a').format(_start);
+    final sameDay = DateUtils.isSameDay(_start, _end);
+    final formattedEnd = DateFormat(sameDay ? 'h:mm a' : 'EEE d MMM, h:mm a').format(_end);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -283,8 +302,8 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
                 onPressed: () async {
                   final order = manager.activeExercises.map((e) => e.name).toList();
 
-                  final start = _adjustedDate ?? manager.startTime ?? DateTime.now();
-                  final end = start.add(Duration(seconds: totalSeconds));
+                  final start = _start;
+                  final end = _end;
 
                   // Format adjusted duration string for success page: Xh Ym Zs or Ym Zs or Zs
                   final finalHours = totalSeconds ~/ 3600;
@@ -362,53 +381,35 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
                     ),
                   ),
                   _buildStatItem("Volume", "${manager.totalVolume.round()} kg", colorScheme.onSurface),
-                  _buildStatItem("Sets", manager.setsCount.toString(), colorScheme.onSurface),
+                  _buildStatItem("Sets", manager.completedSetsCount.toString(), colorScheme.onSurface),
                 ],
               ),
               SizedBox(height: ResponsiveHelper.h(24)),
               Divider(color: colorScheme.outlineVariant, thickness: 1, height: 1),
               SizedBox(height: ResponsiveHelper.h(24)),
 
-              // "When" section (tappable to edit)
-              InkWell(
-                onTap: () => _selectDateTime(context),
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(4.0), horizontal: ResponsiveHelper.w(4.0)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "When",
-                        style: TextStyle(
-                          fontSize: ResponsiveHelper.sp(12),
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      SizedBox(height: ResponsiveHelper.h(4)),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            formattedDate,
-                            style: TextStyle(
-                              fontSize: ResponsiveHelper.sp(16),
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.primary,
-                            ),
-                          ),
-                          SizedBox(width: ResponsiveHelper.w(6)),
-                          Icon(
-                            Icons.edit_calendar_outlined,
-                            size: ResponsiveHelper.w(16),
-                            color: colorScheme.primary,
-                          ),
-                        ],
-                      ),
-                    ],
+              // Start / end (tappable to edit)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _buildTimeField(
+                      label: "Start",
+                      value: formattedStart,
+                      icon: Icons.edit_calendar_outlined,
+                      onTap: () => _selectDateTime(context),
+                    ),
                   ),
-                ),
+                  SizedBox(width: ResponsiveHelper.w(12)),
+                  Expanded(
+                    child: _buildTimeField(
+                      label: "End",
+                      value: formattedEnd,
+                      icon: Icons.schedule,
+                      onTap: () => _selectEndTime(context),
+                    ),
+                  ),
+                ],
               ),
               SizedBox(height: ResponsiveHelper.h(24)),
               Divider(color: colorScheme.outlineVariant, thickness: 1, height: 1),
@@ -474,6 +475,52 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
               SizedBox(height: ResponsiveHelper.h(24)),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimeField({
+    required String label,
+    required String value,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(4.0), horizontal: ResponsiveHelper.w(4.0)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: ResponsiveHelper.sp(12),
+                color: colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            SizedBox(height: ResponsiveHelper.h(4)),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: ResponsiveHelper.sp(16),
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+                SizedBox(width: ResponsiveHelper.w(6)),
+                Icon(icon, size: ResponsiveHelper.w(16), color: colorScheme.primary),
+              ],
+            ),
+          ],
         ),
       ),
     );

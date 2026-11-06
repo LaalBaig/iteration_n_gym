@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:gym_app_winter/widgets/confirm_log.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 
@@ -32,6 +33,10 @@ class LogSetCard extends StatefulWidget {
   final bool showCheckmark;
   final bool isHighlighted;
 
+  /// Edge-to-edge layout: no rounded corners or side borders, tighter side
+  /// padding, so set rows get the full screen width.
+  final bool fullWidth;
+
   const LogSetCard({
     super.key,
     required this.exerciseName,
@@ -47,6 +52,7 @@ class LogSetCard extends StatefulWidget {
     this.onChanged,
     this.showCheckmark = true,
     this.isHighlighted = false,
+    this.fullWidth = false,
   });
 
   @override
@@ -138,6 +144,13 @@ class _LogSetCardState extends State<LogSetCard> {
   int _maxTimeSeconds = 0;
 
   bool _highlighted = false;
+
+  /// The live active-workout card (not the routine builder or the standalone
+  /// "Log Exercise" page). Only here is a set's completion tracked per row —
+  /// a tick (or stopping a timed set) completes it and starts the rest timer,
+  /// and only completed sets are saved.
+  bool get _isLiveWorkout =>
+      widget.showCheckmark && !widget.showLogButton && widget.onChanged == null;
 
   _SetData _createSetData({int weight = 0, int reps = 0}) {
     return _SetData(
@@ -381,6 +394,7 @@ class _LogSetCardState extends State<LogSetCard> {
       if (setData.isRunning) {
         setData.stopTimer();
         setData.isCompleted = setData.durationMs >= 1000;
+        if (setData.isCompleted && _isLiveWorkout) _onSetCompleted();
       } else {
         // Stop any other running timer
         for (int i = 0; i < _sets.length; i++) {
@@ -395,6 +409,48 @@ class _LogSetCardState extends State<LogSetCard> {
       }
       _notifyChanges();
     });
+  }
+
+  void _toggleSetComplete(int index) {
+    final setData = _sets[index];
+    if (setData.isCompleted) {
+      setState(() {
+        setData.isCompleted = false;
+        _notifyChanges();
+      });
+      return;
+    }
+
+    final isBodyweight = widget.variant == LogSetCardVariant.bodyweight;
+    final hasValues = isBodyweight
+        ? setData.reps > 0
+        : setData.weight > 0 && setData.reps > 0;
+    if (!hasValues) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(isBodyweight
+              ? "Enter reps for set ${index + 1} first"
+              : "Enter weight and reps for set ${index + 1} first"),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setData.weightFocusNode.unfocus();
+    setData.repsFocusNode.unfocus();
+    setState(() {
+      setData.isCompleted = true;
+      _notifyChanges();
+    });
+    _onSetCompleted();
+  }
+
+  void _onSetCompleted() {
+    HapticFeedback.lightImpact();
+    RestTimerNotifier().start();
   }
 
   void _showTimeAdjustmentBottomSheet(BuildContext context, int index) async {
@@ -929,6 +985,9 @@ class _LogSetCardState extends State<LogSetCard> {
     final Color currentBgColor = _highlighted 
         ? brandPurple.withValues(alpha: 0.08) 
         : colorScheme.surface;
+    final borderSide = BorderSide(color: currentBorderColor, width: currentBorderWidth);
+    // Horizontal inset of the column header and set rows.
+    final double rowInset = ResponsiveHelper.w(widget.fullWidth ? 16.0 : 24.0);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 1000),
@@ -937,11 +996,10 @@ class _LogSetCardState extends State<LogSetCard> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: currentBgColor,
-        borderRadius: BorderRadius.circular(ResponsiveHelper.w(24)),
-        border: Border.all(
-          color: currentBorderColor,
-          width: currentBorderWidth,
-        ),
+        borderRadius: widget.fullWidth ? null : BorderRadius.circular(ResponsiveHelper.w(24)),
+        border: widget.fullWidth
+            ? Border(top: borderSide, bottom: borderSide)
+            : Border.fromBorderSide(borderSide),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1041,7 +1099,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
           // Table Columns Header Row
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0), vertical: ResponsiveHelper.h(8.0)),
+            padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: ResponsiveHelper.h(8.0)),
             child: Row(
               children: [
                 SizedBox(
@@ -1160,7 +1218,7 @@ class _LogSetCardState extends State<LogSetCard> {
                 },
                 child: Container(
                   color: rowColor,
-                  padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0), vertical: ResponsiveHelper.h(8.0)),
+                  padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: ResponsiveHelper.h(8.0)),
                   child: _buildRowContent(context, index, setData, previousText, brandPurple, borderTheme, lineTheme, isDark),
                 ),
               );
@@ -1344,6 +1402,33 @@ class _LogSetCardState extends State<LogSetCard> {
     );
   }
 
+  Widget _buildTickButton(int index, _SetData setData, ColorScheme colorScheme) {
+    final done = setData.isCompleted;
+    return SizedBox(
+      width: ResponsiveHelper.w(44),
+      height: ResponsiveHelper.h(40),
+      child: TextButton(
+        onPressed: () => _toggleSetComplete(index),
+        style: TextButton.styleFrom(
+          backgroundColor: done ? colorScheme.primary : colorScheme.surfaceContainerHighest,
+          side: BorderSide(
+            color: done ? colorScheme.primary : colorScheme.outlineVariant,
+            width: 1.5,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
+          ),
+          padding: EdgeInsets.zero,
+        ),
+        child: Icon(
+          Icons.check_rounded,
+          color: done ? colorScheme.onPrimary : colorScheme.onSurfaceVariant,
+          size: ResponsiveHelper.w(20),
+        ),
+      ),
+    );
+  }
+
   Widget _buildRemoveSetButton(int index, ColorScheme colorScheme) {
     return SizedBox(
       width: ResponsiveHelper.w(44),
@@ -1394,7 +1479,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
     return Row(
       children: [
-        _buildSetNumberColumn(context, index, setData, colorScheme),
+        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: _isLiveWorkout),
         SizedBox(width: ResponsiveHelper.w(8)),
         Expanded(
           flex: 3,
@@ -1506,7 +1591,9 @@ class _LogSetCardState extends State<LogSetCard> {
         ),
         if (widget.showCheckmark) ...[
           SizedBox(width: ResponsiveHelper.w(8)),
-          _buildRemoveSetButton(index, colorScheme),
+          _isLiveWorkout
+              ? _buildTickButton(index, setData, colorScheme)
+              : _buildRemoveSetButton(index, colorScheme),
         ],
       ],
     );
@@ -1527,7 +1614,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
     return Row(
       children: [
-        _buildSetNumberColumn(context, index, setData, colorScheme),
+        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: _isLiveWorkout),
         SizedBox(width: ResponsiveHelper.w(8)),
         Expanded(
           flex: 3,
@@ -1593,7 +1680,9 @@ class _LogSetCardState extends State<LogSetCard> {
         ),
         if (widget.showCheckmark) ...[
           SizedBox(width: ResponsiveHelper.w(8)),
-          _buildRemoveSetButton(index, colorScheme),
+          _isLiveWorkout
+              ? _buildTickButton(index, setData, colorScheme)
+              : _buildRemoveSetButton(index, colorScheme),
         ],
       ],
     );

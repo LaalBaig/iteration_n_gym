@@ -134,11 +134,121 @@ void main() {
       expect(await manager.restoreDraft(), isFalse);
     });
 
+    test('pending catalog entries survive a restore', () async {
+      logBenchSession();
+      manager.registerPendingCatalogEntry(
+        'Bench Press',
+        const PendingCatalogEntry(
+          kind: PendingCatalogKind.recreate,
+          exerciseId: 'ex_bench_press',
+          muscles: ['Chest', 'Triceps'],
+          replacedName: 'Bench Press',
+        ),
+      );
+      await manager.flushDraft();
+      final draft = await WorkoutDraftStore().load();
+      await manager.discardWorkout();
+      await WorkoutDraftStore().save(draft!);
+
+      expect(await manager.restoreDraft(), isTrue);
+      final entry = manager.pendingCatalogEntryFor('Bench Press');
+      expect(entry?.kind, PendingCatalogKind.recreate);
+      expect(entry?.muscles, ['Chest', 'Triceps']);
+      expect(entry?.replacedName, 'Bench Press');
+    });
+
+    test('removing an exercise drops its pending catalog entry', () {
+      logBenchSession();
+      manager.registerPendingCatalogEntry(
+        'Bench Press',
+        const PendingCatalogEntry(kind: PendingCatalogKind.create, exerciseId: 'ex_bench_press'),
+      );
+      manager.removeExercise('Bench Press');
+      expect(manager.pendingCatalogEntryFor('Bench Press'), isNull);
+    });
+
     test('a draft from an unknown version is ignored and removed', () async {
       await WorkoutDraftStore().save({'version': 999, 'startTime': 0});
       expect(await manager.restoreDraft(), isFalse);
       expect(manager.isActive, isFalse);
       expect(await WorkoutDraftStore().load(), isNull);
+    });
+  });
+
+  group('WorkoutManager set completion and duration', () {
+    final manager = WorkoutManager();
+    late Directory dir;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      dir = await Directory.systemTemp.createTemp('wm_sets_test');
+      WorkoutDraftStore.directoryProvider = () async => dir;
+      if (manager.isActive) await manager.discardWorkout();
+      manager.startWorkout();
+      manager.addExercise(Exercise(
+        id: 'ex_bench_press',
+        name: 'Bench Press',
+        lastLog: '',
+        category: 'Chest',
+        exerciseType: 'Weighted',
+      ));
+      manager.addExercise(Exercise(
+        id: 'ex_push_up',
+        name: 'Push Up',
+        lastLog: '',
+        category: 'Chest',
+        exerciseType: 'Bodyweight',
+      ));
+    });
+
+    tearDown(() async {
+      if (manager.isActive) await manager.discardWorkout();
+      await WorkoutDraftStore().load();
+      await dir.delete(recursive: true);
+    });
+
+    test('filled sets count whether ticked or not; empty ones never do', () {
+      manager.addLogsForExercise('Bench Press', [
+        {'weight': 60, 'reps': 8, 'isCompleted': 1}, // ticked
+        {'weight': 60, 'reps': 8, 'isCompleted': 0}, // filled, not ticked
+        {'weight': 0, 'reps': 0, 'isCompleted': 1}, // ticked then cleared
+      ]);
+      manager.addLogsForExercise('Push Up', [
+        {'weight': 0, 'reps': 12, 'isCompleted': 1},
+        {'weight': 0, 'reps': 10, 'isCompleted': 0},
+      ]);
+
+      expect(manager.completedSetsCount, 4);
+      expect(manager.completedExerciseNames, ['Bench Press', 'Push Up']);
+    });
+
+    test('an exercise with only unticked filled sets is still completed', () {
+      manager.addLogsForExercise('Bench Press', [
+        {'weight': 60, 'reps': 8, 'isCompleted': 0},
+      ]);
+      expect(manager.completedExerciseNames, ['Bench Press']);
+    });
+
+    test('an exercise with only empty sets is not completed', () {
+      manager.addLogsForExercise('Bench Press', [
+        {'weight': 0, 'reps': 0, 'isCompleted': 1},
+      ]);
+      expect(manager.completedExerciseNames, isEmpty);
+    });
+
+    test('setStartTime moves the start and clamps future times to now', () {
+      final earlier = DateTime.now().subtract(const Duration(minutes: 30));
+      manager.setStartTime(earlier);
+      expect(manager.elapsedSeconds, inInclusiveRange(1799, 1801));
+      expect(manager.formattedDuration, startsWith('30m'));
+
+      manager.setStartTime(DateTime.now().add(const Duration(hours: 1)));
+      expect(manager.elapsedSeconds, 0);
+    });
+
+    test('durations over an hour are shown as hours and minutes', () {
+      manager.setStartTime(DateTime.now().subtract(const Duration(hours: 1, minutes: 5)));
+      expect(manager.formattedDuration, '1h 5m');
     });
   });
 }

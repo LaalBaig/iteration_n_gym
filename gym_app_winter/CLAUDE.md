@@ -48,4 +48,6 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - `ExerciseLogs` joins to exercises by **`exerciseName` string**, not FK. Renaming/deleting an exercise breaks history unless handled — permanent delete relabels logs to `"[Name] (Deleted)"`.
 - Exercise visibility uses two flags: `isDeleted` + `isTracked`. "Recently Deleted" = `isDeleted && isTracked`; `isDeleted && !isTracked` is a hidden limbo state. Get this wrong and duplicate-name checks misfire.
 - Timed sets: only mark `isCompleted` when duration ≥ 1000 ms, or zero-length sets leak into the DB.
+- A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16).
+- Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
 - Exercise metadata (`exerciseType`/`trackingType`) can be null on old rows; `backfillExerciseMetadata()` repairs at startup — preserve that path.

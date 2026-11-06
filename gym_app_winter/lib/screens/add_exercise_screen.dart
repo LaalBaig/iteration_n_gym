@@ -333,10 +333,18 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
                           return;
                         }
                         
-                        // If it is deleted in the DB by ID, ask to restore it or start anew
+                        // Nothing is written to the catalog here. A routine only
+                        // stores exercise names, and a workout defers the catalog
+                        // change to finishWorkout(), which applies it only if the
+                        // exercise actually gets logged sets.
+                        final manager = WorkoutManager();
+                        final defersToWorkout = widget.mode == 'workout' && manager.isActive;
                         final deletedExercise = dbExercises.where((ex) => ex.isDeleted && ex.id == exercise.id).firstOrNull;
-                        try {
-                          if (context.mounted && deletedExercise != null) {
+
+                        if (defersToWorkout) {
+                          PendingCatalogKind kind = PendingCatalogKind.create;
+                          if (deletedExercise != null) {
+                            if (!context.mounted) return;
                             final String? choice = await showDialog<String>(
                               context: context,
                               builder: (BuildContext context) {
@@ -348,7 +356,8 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
                                   ),
                                   content: Text(
                                     "An exercise named '${exercise.name}' was recently deleted. "
-                                    "Would you like to restore it with all its previous logs, or start completely anew?",
+                                    "Would you like to restore it with all its previous logs, or start completely anew?\n\n"
+                                    "Nothing changes unless you log a set of it in this workout.",
                                     style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
                                   ),
                                   actions: [
@@ -364,59 +373,26 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
                                 );
                               },
                             );
-
                             if (choice == "restore") {
-                              await db.restoreExercise(deletedExercise.id);
-                              if (WorkoutManager().isActive) {
-                                WorkoutManager().trackRestoredExercise(deletedExercise.id);
-                              }
+                              kind = PendingCatalogKind.restore;
                             } else if (choice == "anew") {
-                              await db.deleteExercisePermanently(deletedExercise.id, deletedExercise.name);
-                              await db.addExerciseWithMuscles(
-                                ExercisesCompanion(
-                                  id: Value(exercise.id),
-                                  name: Value(exercise.name),
-                                  category: Value(exercise.category),
-                                  lastLog: const Value(""),
-                                  exerciseType: Value(exercise.exerciseType),
-                                  trackingType: Value(exercise.trackingType),
-                                ),
-                                exercise.muscles,
-                              );
-                              if (WorkoutManager().isActive) {
-                                WorkoutManager().trackNewlyCreatedExercise(exercise.id);
-                              }
+                              kind = PendingCatalogKind.recreate;
                             } else {
                               return; // Cancelled
                             }
-                          } else {
-                            // Not in DB at all, add it as active first
-                            await db.addExerciseWithMuscles(
-                              ExercisesCompanion(
-                                id: Value(exercise.id),
-                                name: Value(exercise.name),
-                                category: Value(exercise.category),
-                                lastLog: const Value(""),
-                                exerciseType: Value(exercise.exerciseType),
-                                trackingType: Value(exercise.trackingType),
-                              ),
-                              exercise.muscles,
-                            );
-                            if (WorkoutManager().isActive) {
-                              WorkoutManager().trackNewlyCreatedExercise(exercise.id);
-                            }
                           }
-                        } catch (e) {
-                          debugPrint('ERROR ADDING EXERCISE: $e');
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Failed to add: $e')),
-                            );
-                          }
-                          return;
+                          manager.registerPendingCatalogEntry(
+                            exercise.name,
+                            PendingCatalogEntry(
+                              kind: kind,
+                              exerciseId: exercise.id,
+                              muscles: exercise.muscles,
+                              replacedName: deletedExercise?.name,
+                            ),
+                          );
                         }
                       }
-                      
+
                       if (context.mounted) {
                         if (context.canPop()) {
                           context.pop(exercise);

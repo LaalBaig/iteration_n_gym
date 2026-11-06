@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
@@ -8,6 +10,53 @@ import 'package:gym_app_winter/services/workout_draft_store.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// What adding an exercise to the workout would change in the `Exercises`
+/// catalog. Deferred until the workout is saved and applied only for
+/// exercises that actually got logged sets, so browsing/adding/removing never
+/// leaves unlogged rows behind (or destroys history, for [recreate]).
+enum PendingCatalogKind {
+  /// Not in the catalog yet — insert it with its muscle groups.
+  create,
+
+  /// Soft-deleted — bring the existing row (and its history) back.
+  restore,
+
+  /// Soft-deleted, user chose "Start New" — permanently delete the old row
+  /// (relabelling its history "(Deleted)") then insert a fresh one.
+  recreate,
+}
+
+class PendingCatalogEntry {
+  final PendingCatalogKind kind;
+  final String exerciseId;
+  final List<String> muscles;
+
+  /// For [PendingCatalogKind.recreate]: name of the row being replaced.
+  final String? replacedName;
+
+  const PendingCatalogEntry({
+    required this.kind,
+    required this.exerciseId,
+    this.muscles = const [],
+    this.replacedName,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'kind': kind.name,
+        'exerciseId': exerciseId,
+        'muscles': muscles,
+        'replacedName': replacedName,
+      };
+
+  factory PendingCatalogEntry.fromMap(Map<String, dynamic> map) =>
+      PendingCatalogEntry(
+        kind: PendingCatalogKind.values.byName(map['kind'] as String),
+        exerciseId: map['exerciseId'] as String,
+        muscles: List<String>.from(map['muscles'] as List? ?? const []),
+        replacedName: map['replacedName'] as String?,
+      );
+}
 
 class WorkoutManager extends ChangeNotifier {
   static final WorkoutManager _instance = WorkoutManager._internal();
@@ -33,6 +82,9 @@ class WorkoutManager extends ChangeNotifier {
   // Track IDs of exercises added to database during the current workout session
   final List<String> _newlyCreatedExerciseIds = [];
   final List<String> _restoredExerciseIds = [];
+
+  // Catalog changes for exercises added this session, keyed by exercise name.
+  final Map<String, PendingCatalogEntry> _pendingCatalog = {};
 
   double? _bodyweightKg;
 
@@ -68,10 +120,22 @@ class WorkoutManager extends ChangeNotifier {
     }
   }
 
-  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) {
-    final isCompleted = ((set['isCompleted'] as int?) ?? 0) == 1;
-    if (isCompleted) return true;
+  void registerPendingCatalogEntry(String exerciseName, PendingCatalogEntry entry) {
+    _pendingCatalog[exerciseName] = entry;
+    _scheduleDraftSave();
+  }
 
+  PendingCatalogEntry? pendingCatalogEntryFor(String exerciseName) =>
+      _pendingCatalog[exerciseName];
+
+  /// A set is saved when it holds valid values for its exercise type,
+  /// ticked or not — the tick marks progress and starts the rest timer, but
+  /// filled-in sets the user forgot to tick still count. Empty rows (or a
+  /// ticked set that was later cleared) never write zeros.
+  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) =>
+      _hasSetValues(exerciseName, set);
+
+  bool _hasSetValues(String exerciseName, Map<String, dynamic> set) {
     final weight = (set['weight'] as int?) ?? 0;
     final reps = (set['reps'] as int?) ?? 0;
     final time = (set['time'] as int?) ?? 0;
@@ -142,9 +206,19 @@ class WorkoutManager extends ChangeNotifier {
   String get formattedDuration {
     final elapsed = elapsedSeconds;
     if (elapsed < 60) return "${elapsed}s";
+    if (elapsed >= 3600) return "${elapsed ~/ 3600}h ${(elapsed % 3600) ~/ 60}m";
     final minutes = elapsed ~/ 60;
     final seconds = elapsed % 60;
     return "${minutes}m ${seconds}s";
+  }
+
+  /// Corrects when the session started (e.g. the user forgot to start it).
+  /// Clamped to now so the duration can't go negative.
+  void setStartTime(DateTime start) {
+    if (!_isActive) return;
+    final now = DateTime.now();
+    _startTime = start.isAfter(now) ? now : start;
+    _changed();
   }
 
   // ---------------------------------------------------------------------------
@@ -205,6 +279,8 @@ class WorkoutManager extends ChangeNotifier {
         'exerciseNotes': _exerciseNotes,
         'newlyCreatedExerciseIds': _newlyCreatedExerciseIds,
         'restoredExerciseIds': _restoredExerciseIds,
+        'pendingCatalog':
+            _pendingCatalog.map((name, entry) => MapEntry(name, entry.toMap())),
       };
 
   /// Rebuilds a session from [toDraftJson] output. The restored workout comes
@@ -241,6 +317,14 @@ class WorkoutManager extends ChangeNotifier {
       _restoredExerciseIds
         ..clear()
         ..addAll(List<String>.from(draft['restoredExerciseIds'] as List));
+      _pendingCatalog
+        ..clear()
+        ..addAll(((draft['pendingCatalog'] as Map?) ?? const {}).map(
+          (name, entry) => MapEntry(
+            name as String,
+            PendingCatalogEntry.fromMap(Map<String, dynamic>.from(entry as Map)),
+          ),
+        ));
     } catch (e) {
       debugPrint('Workout draft malformed, ignoring: $e');
       return false;
@@ -289,6 +373,7 @@ class WorkoutManager extends ChangeNotifier {
     _activeExercises.clear();
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
+    _pendingCatalog.clear();
 
     _beginSessionTimers();
     _changed();
@@ -358,6 +443,7 @@ class WorkoutManager extends ChangeNotifier {
       _workoutLogs.remove(exerciseName);
     }
     _exerciseNotes.remove(exerciseName);
+    _pendingCatalog.remove(exerciseName);
     if (_currentExerciseName == exerciseName) {
       _currentExerciseName = _activeExercises.isNotEmpty ? _activeExercises.last.name : "No exercise";
     }
@@ -375,6 +461,7 @@ class WorkoutManager extends ChangeNotifier {
     if (_exerciseNotes.containsKey(oldName)) {
       _exerciseNotes[newExercise.name] = _exerciseNotes.remove(oldName)!;
     }
+    _pendingCatalog.remove(oldName);
     if (_currentExerciseName == oldName) {
       _currentExerciseName = newExercise.name;
     }
@@ -423,6 +510,14 @@ class WorkoutManager extends ChangeNotifier {
 
       final completedSets = sets.where((s) => _isSetLogged(exerciseName, s)).toList();
       if (completedSets.isEmpty) continue;
+
+      // Must run before this exercise's logs are inserted: a "recreate"
+      // relabels every log under the name to "(Deleted)", which would
+      // otherwise catch this session's logs too.
+      final pending = _pendingCatalog[exerciseName];
+      if (pending != null) {
+        await _applyPendingCatalogEntry(exerciseName, pending);
+      }
 
       final exerciseNote = _exerciseNotes[exerciseName];
       // Save completed sets
@@ -475,7 +570,10 @@ class WorkoutManager extends ChangeNotifier {
             lastLog: '',
           ),
         );
-        await db.addExercise(
+        // e.g. started from a routine: fill muscle groups from the catalog
+        // so the exercise counts toward muscle stats.
+        final muscles = (await _catalogMusclesByName())[exerciseName] ?? const [];
+        await db.addExerciseWithMuscles(
           ExercisesCompanion(
             id: Value(activeEx.id),
             name: Value(activeEx.name),
@@ -485,6 +583,7 @@ class WorkoutManager extends ChangeNotifier {
             trackingType: Value(activeEx.trackingType),
             isDeleted: const Value(false),
           ),
+          muscles,
         );
       }
     }
@@ -528,10 +627,58 @@ class WorkoutManager extends ChangeNotifier {
     _activeExercises.clear();
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
+    _pendingCatalog.clear();
     _timer?.cancel();
     _endSession();
 
     return workoutId;
+  }
+
+  Future<void> _applyPendingCatalogEntry(String exerciseName, PendingCatalogEntry entry) async {
+    final db = DatabaseService().db;
+    switch (entry.kind) {
+      case PendingCatalogKind.restore:
+        await db.restoreExercise(entry.exerciseId);
+        return;
+      case PendingCatalogKind.recreate:
+        await db.deleteExercisePermanently(entry.exerciseId, entry.replacedName ?? exerciseName);
+        break;
+      case PendingCatalogKind.create:
+        break;
+    }
+    final activeEx = _activeExercises.firstWhere(
+      (e) => e.name == exerciseName,
+      orElse: () => Exercise(id: entry.exerciseId, name: exerciseName, lastLog: '', category: 'Other'),
+    );
+    await db.addExerciseWithMuscles(
+      ExercisesCompanion(
+        id: Value(entry.exerciseId),
+        name: Value(exerciseName),
+        category: Value(activeEx.category),
+        lastLog: const Value(''),
+        exerciseType: Value(activeEx.exerciseType),
+        trackingType: Value(activeEx.trackingType),
+      ),
+      entry.muscles,
+    );
+  }
+
+  static Map<String, List<String>>? _catalogMusclesCache;
+
+  static Future<Map<String, List<String>>> _catalogMusclesByName() async {
+    if (_catalogMusclesCache != null) return _catalogMusclesCache!;
+    try {
+      final List<dynamic> jsonList =
+          jsonDecode(await rootBundle.loadString('assets/exercises.json'));
+      _catalogMusclesCache = {
+        for (final e in jsonList)
+          e['name'] as String: List<String>.from(e['muscles'] ?? const []),
+      };
+    } catch (e) {
+      debugPrint('Loading catalog muscles failed: $e');
+      _catalogMusclesCache = {};
+    }
+    return _catalogMusclesCache!;
   }
 
   Future<void> discardWorkout() async {
@@ -568,6 +715,7 @@ class WorkoutManager extends ChangeNotifier {
     _activeExercises.clear();
     _newlyCreatedExerciseIds.clear();
     _restoredExerciseIds.clear();
+    _pendingCatalog.clear();
     _timer?.cancel();
     _endSession();
   }
