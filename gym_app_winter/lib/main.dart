@@ -12,6 +12,7 @@ import 'package:gym_app_winter/theme/app_theme.dart';
 import 'package:gym_app_winter/services/notification_service.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/display_name.dart';
 
 final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
@@ -20,6 +21,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   Bodyweight.loadFrom(prefs);
+  DisplayName.loadFrom(prefs);
   final isDark = prefs.getBool('isDarkTheme');
   final initialTheme = isDark == null
       ? ThemeMode.system

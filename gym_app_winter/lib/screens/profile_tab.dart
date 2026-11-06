@@ -10,6 +10,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/display_name.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -96,8 +97,7 @@ class _ProfileTabState extends State<ProfileTab> {
     );
 
     if (result != null && result.isNotEmpty) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_nameKey, result);
+      await DisplayName.set(result);
       if (mounted) setState(() => _displayName = result);
     }
   }

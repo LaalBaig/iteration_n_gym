@@ -262,3 +262,17 @@ String formatSeconds(int seconds) {
   if (m > 0) return '${m}m';
   return '${seconds}s';
 }
+
+DateTime _weekStart(DateTime t) => DateTime(t.year, t.month, t.day - (t.weekday - 1));
+
+/// Monday-first: whether anything was logged on each day of this week.
+List<bool> daysTrainedThisWeek(List<LogWithWorkoutAndExercise> logs, DateTime now) {
+  final start = _weekStart(now);
+  final days = List.filled(7, false);
+  for (final l in logs) {
+    final t = l.workout.startTime;
+    final d = DateTime(t.year, t.month, t.day).difference(start).inDays;
+    if (d >= 0 && d < 7) days[d] = true;
+  }
+  return days;
+}

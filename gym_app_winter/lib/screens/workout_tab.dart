@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/widgets/workout_button_top.dart';
+import 'package:gym_app_winter/widgets/home_start_panel.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -22,6 +23,69 @@ class WorkoutsTab extends StatefulWidget {
 
 class _WorkoutsTabState extends State<WorkoutsTab> {
   final Stream<List<WorkoutWithLogs>> _historyStream = DatabaseService().db.watchWorkoutsWithLogs();
+  final Stream<List<LogWithWorkoutAndExercise>> _logsStream =
+      DatabaseService().db.watchAllLogsWithWorkoutAndExercise();
+  final Stream<List<RoutineWithExercises>> _routinesStream = DatabaseService().db.watchAllRoutinesWithExercises();
+
+  Widget _buildTitle(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Text(
+        'Workout',
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+          fontSize: 32,
+          color: Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStartPanel() {
+    return StreamBuilder<List<LogWithWorkoutAndExercise>>(
+      stream: _logsStream,
+      builder: (context, snapshot) {
+        final logs = snapshot.data ?? const <LogWithWorkoutAndExercise>[];
+        final now = DateTime.now();
+        return HomeStartPanel(daysTrained: daysTrainedThisWeek(logs, now), todayIndex: now.weekday - 1);
+      },
+    );
+  }
+
+  /// A one-line outlined button, kept short so My Routines stays in view.
+  Widget _buildRoutineAction(BuildContext context, {required FaIconData icon, required String label, required String route}) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return BouncingButton(
+      onTap: () => context.push(route),
+      child: Container(
+        padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(12), horizontal: ResponsiveHelper.w(12)),
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(ResponsiveHelper.w(14)),
+          border: Border.all(color: colorScheme.outlineVariant, width: 1.0),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FaIcon(icon, color: colorScheme.primary, size: ResponsiveHelper.w(15)),
+            SizedBox(width: ResponsiveHelper.w(8)),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: ResponsiveHelper.sp(14),
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   //   final TextEditingController _controller = TextEditingController();
 
@@ -149,273 +213,180 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
     final double bottomPadding = MediaQuery.of(context).padding.bottom;
     final double bottomInset = 72 + 16 + (bottomPadding > 0 ? bottomPadding * 0.6 : 8.0);
 
+    // One scrolling view, so nothing above can squeeze My Routines on small
+    // screens. Routines drive the tail: an empty or loading state fills the
+    // rest of the screen and centres between the buttons and the nav bar.
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
-            child: Text(
-              'Track Workouts',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontSize: 32,
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const WorkoutButtonTop(),
-          _buildHistorySection(context),
-          Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 12),
-            child: Text(
-              "Routines",
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontSize: 20,
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(24, 0, 24, 0),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: StreamBuilder<List<RoutineWithExercises>>(
+        stream: _routinesStream,
+        builder: (context, snapshot) {
+          final routines = snapshot.data ?? const <RoutineWithExercises>[];
+          final loading = snapshot.connectionState == ConnectionState.waiting;
+
+          return CustomScrollView(
+            slivers: [
+              SliverList.list(
                 children: [
-                  Expanded(
-                    child: BouncingButton(
-                      onTap: () {
-                        context.push('/create_routine');
-                      },
-                      child: Container(
-                        padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(24), horizontal: ResponsiveHelper.w(16)),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-                          border: Border.all(
-                            color: colorScheme.outlineVariant,
-                            width: 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                              ),
-                              child: Center(
-                                child: FaIcon(
-                                  FontAwesomeIcons.clipboard,
-                                  color: colorScheme.primary,
-                                  size: ResponsiveHelper.w(20),
-                                ),
-                              ),
-                            ),
-                            SizedBox(height: ResponsiveHelper.h(12)),
-                            Text(
-                              "Create Routine",
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: ResponsiveHelper.sp(16),
-                                fontWeight: FontWeight.bold,
-                                color: colorScheme.onSurface,
-                              ),
-                            ),
-                          ],
-                        ),
+                  _buildTitle(context),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
+                    child: _buildStartPanel(),
+                  ),
+                  _buildHistorySection(context),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(24, 16, 24, 10),
+                    child: Text(
+                      "My Routines",
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontSize: 20,
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-                  SizedBox(width: ResponsiveHelper.w(16)),
-                  Expanded(
-                    child: BouncingButton(
-                      onTap: () {
-                        context.push('/explore_routines');
-                      },
-                      child: Container(
-                        padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(24), horizontal: ResponsiveHelper.w(16)),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-                          border: Border.all(
-                            color: colorScheme.outlineVariant,
-                            width: 1.0,
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(24, 0, 24, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _buildRoutineAction(
+                            context,
+                            icon: FontAwesomeIcons.plus,
+                            label: "Create",
+                            route: '/create_routine',
                           ),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                              ),
-                              child: Center(
-                                child: FaIcon(
-                                  FontAwesomeIcons.magnifyingGlass,
-                                  color: colorScheme.primary,
-                                  size: ResponsiveHelper.w(18),
-                                ),
-                              ),
-                            ),
-                            SizedBox(height: ResponsiveHelper.h(12)),
-                            Text(
-                              "Explore Routines",
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: ResponsiveHelper.sp(16),
-                                fontWeight: FontWeight.bold,
-                                color: colorScheme.onSurface,
-                              ),
-                            ),
-                          ],
+                        SizedBox(width: ResponsiveHelper.w(12)),
+                        Expanded(
+                          child: _buildRoutineAction(
+                            context,
+                            icon: FontAwesomeIcons.magnifyingGlass,
+                            label: "Explore",
+                            route: '/explore_routines',
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
+                  SizedBox(height: ResponsiveHelper.h(12)),
                 ],
               ),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 12),
-            child: Text(
-              "My Routines",
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontSize: 20,
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<List<RoutineWithExercises>>(
-              stream: DatabaseService().db.watchAllRoutinesWithExercises(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return Center(child: CircularProgressIndicator());
-                }
-
-                final routines = snapshot.data ?? [];
-                if (routines.isEmpty) {
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: bottomInset),
+              if (loading || routines.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(24, 0, 24, bottomInset),
                     child: Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(ResponsiveHelper.w(24.0)),
-                        child: Text(
-                          "No routines yet. Create one above!",
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: colorScheme.onSurfaceVariant,
-                            fontSize: ResponsiveHelper.sp(16),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: EdgeInsets.fromLTRB(24, 0, 24, bottomInset),
-                  itemCount: routines.length,
-                  itemBuilder: (context, index) {
-                    final item = routines[index];
-                    final exercisesString = item.exercises.map((e) => e.exerciseName).join(", ");
-                    return Padding(
-                      padding: EdgeInsets.only(bottom: 12.0),
-                      child: Dismissible(
-                        key: Key('routine_${item.routine.id}'),
-                        direction: DismissDirection.endToStart,
-                        background: Container(
-                          alignment: Alignment.centerRight,
-                          padding: EdgeInsets.only(right: 20.0),
-                          decoration: BoxDecoration(
-                            color: Colors.redAccent.shade200,
-                            borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-                          ),
-                          child: Icon(
-                            Icons.delete,
-                            color: Colors.white,
-                          ),
-                        ),
-                        confirmDismiss: (direction) async {
-                          return await showDialog<bool>(
-                            context: context,
-                            builder: (dialogContext) => AlertDialog(
-                              backgroundColor: Theme.of(dialogContext).colorScheme.surface,
-                              title: Text("Delete Routine?"),
-                              content: Text("Are you sure you want to delete '${item.routine.title}'? This cannot be undone."),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(dialogContext, false),
-                                  child: Text("Cancel", style: TextStyle(color: colorScheme.onSurfaceVariant)),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(dialogContext, true),
-                                  child: Text("Delete", style: TextStyle(color: Colors.red)),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                        onDismissed: (direction) async {
-                          await DatabaseService().db.deleteRoutine(item.routine.id);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text("Routine '${item.routine.title}' deleted"),
-                                behavior: SnackBarBehavior.floating,
+                      child: loading
+                          ? const CircularProgressIndicator()
+                          : Text(
+                              "No routines yet. Create one above!",
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: colorScheme.onSurfaceVariant,
+                                fontSize: ResponsiveHelper.sp(16),
                               ),
-                            );
-                          }
-                        },
-                        child: _buildRoutineTile(
-                          context,
-                          routine: item,
-                          title: item.routine.title,
-                          subtitle: exercisesString.isNotEmpty ? exercisesString : "No exercises added",
-                          exerciseCount: item.exercises.length,
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+                            ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(24, 0, 24, bottomInset),
+                  sliver: SliverList.list(
+                    children: [
+                      for (final item in routines) _buildRoutineRow(context, item, colorScheme),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  /// "History" header + the most recent workout as a one-line tile. Kept to
-  /// a single row so My Routines keeps its room on small screens.
+  Widget _buildRoutineRow(BuildContext context, RoutineWithExercises item, ColorScheme colorScheme) {
+    final exercisesString = item.exercises.map((e) => e.exerciseName).join(", ");
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12.0),
+      child: Dismissible(
+        key: Key('routine_${item.routine.id}'),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: EdgeInsets.only(right: 20.0),
+          decoration: BoxDecoration(
+            color: Colors.redAccent.shade200,
+            borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
+          ),
+          child: Icon(
+            Icons.delete,
+            color: Colors.white,
+          ),
+        ),
+        confirmDismiss: (direction) async {
+          return await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              backgroundColor: Theme.of(dialogContext).colorScheme.surface,
+              title: Text("Delete Routine?"),
+              content: Text("Are you sure you want to delete '${item.routine.title}'? This cannot be undone."),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: Text("Cancel", style: TextStyle(color: colorScheme.onSurfaceVariant)),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: Text("Delete", style: TextStyle(color: Colors.red)),
+                ),
+              ],
+            ),
+          );
+        },
+        onDismissed: (direction) async {
+          await DatabaseService().db.deleteRoutine(item.routine.id);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text("Routine '${item.routine.title}' deleted"),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        },
+        child: _buildRoutineTile(
+          context,
+          routine: item,
+          title: item.routine.title,
+          subtitle: exercisesString.isNotEmpty ? exercisesString : "No exercises added",
+          exerciseCount: item.exercises.length,
+        ),
+      ),
+    );
+  }
+
+  /// "History" header + the most recent workout as a one-line tile.
   Widget _buildHistorySection(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
+      padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "History",
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 20,
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  "History",
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontSize: 20,
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               GestureDetector(
@@ -435,7 +406,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
               ),
             ],
           ),
-          SizedBox(height: ResponsiveHelper.h(12)),
+          SizedBox(height: ResponsiveHelper.h(10)),
           StreamBuilder<List<WorkoutWithLogs>>(
             stream: _historyStream,
             builder: (context, snapshot) {

@@ -31,12 +31,12 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - `lib/database/database.dart` — Drift schema (currently **v13**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
 - `lib/navigation/app_router.dart` — every route. New screen = file in `lib/screens/` + route here.
 - Screens read the DB directly via `StreamBuilder`/`FutureBuilder`; live session data comes from `WorkoutManager`.
-- User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and listen to `Bodyweight.kg`. Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
+- User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and the name via `DisplayName.set()`, then listen to `.kg` / `.value`. Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
 
 ## Conventions
 
 - **Colours:** use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension (defined in `main.dart`). Every UI change must look right in **both light and dark mode** (dark is OLED black).
-- **Sizing:** use `ResponsiveHelper` (`.w()`, `.h()`, `.sp()`) — design base is 390×844. It's safe to call without `init()` (returns identity), so widget tests can pump leaf widgets directly.
+- **Sizing:** use `ResponsiveHelper` (`.w()`, `.h()`, `.sp()`) — design base is 390×844. It's safe to call without `init()` (returns identity), so widget tests can pump leaf widgets directly. But that means tests lay out at 390×844 even when the view is SE-sized; overflow tests must also set `ResponsiveHelper.screenWidth/Height` to 320×568 (see `stats_tab_test.dart`), since `h()` shrinks faster than `sp()` there.
 - **Volume:** always compute via `calcSetVolume()` in `lib/utils/volume_utils.dart` — bodyweight exercises add the user's bodyweight. Raw `reps * weight` is a known past bug.
 - **Exercise variants:** weighted / bodyweight / timed (`LogSetCardVariant`). Features touching sets usually need a branch for each — check all three.
 - **Set data maps** are `Map<String, dynamic>` (they carry notes), not `Map<String, int>`.

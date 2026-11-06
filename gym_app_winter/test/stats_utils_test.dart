@@ -146,4 +146,17 @@ void main() {
     expect(formatSeconds(2700), '45m');
     expect(formatSeconds(30), '30s');
   });
+
+  group('home week bar', () {
+    LogWithWorkoutAndExercise on(DateTime d) => _set('Bench', 'Chest', at: d, weight: 50, reps: 5);
+
+    test('days trained this week, Monday first', () {
+      final days = daysTrainedThisWeek([
+        on(DateTime(2026, 11, 2, 7)), // Mon
+        on(DateTime(2026, 11, 4, 19)), // Wed
+        on(DateTime(2026, 11, 1, 10)), // last Sunday: not this week
+      ], now);
+      expect(days, [true, false, true, false, false, false, false]);
+    });
+  });
 }

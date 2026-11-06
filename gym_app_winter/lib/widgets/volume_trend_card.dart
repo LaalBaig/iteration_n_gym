@@ -74,34 +74,34 @@ class _Bar extends StatelessWidget {
     return Column(
       children: [
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // Leave room above the bar for its value label.
-              final maxBar = constraints.maxHeight - ResponsiveHelper.h(18);
-              final barHeight = empty ? 3.0 : (maxBar * heightFactor).clamp(4.0, maxBar);
-              return Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (!empty)
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        compact,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: ResponsiveHelper.sp(10),
-                          fontWeight: isPeak ? FontWeight.bold : FontWeight.w500,
-                          color: isPeak ? color : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (!empty)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    compact,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: ResponsiveHelper.sp(10),
+                      fontWeight: isPeak ? FontWeight.bold : FontWeight.w500,
+                      color: isPeak ? color : colorScheme.onSurfaceVariant,
                     ),
-                  SizedBox(height: ResponsiveHelper.h(4)),
-                  Tooltip(
+                  ),
+                ),
+              SizedBox(height: ResponsiveHelper.h(4)),
+              // The bar gets whatever height the value label leaves, so the
+              // column can't overflow at any screen size or text scale.
+              Flexible(
+                child: FractionallySizedBox(
+                  heightFactor: empty ? null : heightFactor.clamp(0.03, 1.0),
+                  child: Tooltip(
                     triggerMode: TooltipTriggerMode.tap,
                     message: '$label: ${formatStatNumber(value)} kg',
                     child: Container(
                       width: ResponsiveHelper.w(16),
-                      height: barHeight,
+                      height: empty ? 3.0 : null,
                       decoration: BoxDecoration(
                         color: empty
                             ? colorScheme.surfaceContainerHighest
@@ -110,9 +110,9 @@ class _Bar extends StatelessWidget {
                       ),
                     ),
                   ),
-                ],
-              );
-            },
+                ),
+              ),
+            ],
           ),
         ),
         SizedBox(height: ResponsiveHelper.h(8)),

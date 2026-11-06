@@ -69,7 +69,7 @@ Top-level UI pages, one per route. Full list:
 - **`splash_screen.dart`**: Animated logo splash; decides between onboarding and the main shell.
 - **`onboarding_screen.dart`**: 3-step first-launch flow (name → bodyweight → welcome).
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
-- **`workout_tab.dart`**: The Workouts tab — shows recent workouts, start options.
+- **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.
 - **`exercises_tab_landing.dart`**: The Exercises tab — browseable exercise catalog.
 - **`stats_tab.dart`**: Stats tab — one period selector (week/month/year/all) drives every card except Personal Records (all time). Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
@@ -114,7 +114,8 @@ Reusable UI components. Organized by concern:
 **Layout / Shared**
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
-- `workout_button_top.dart`: Top-of-screen workout action button.
+- `workout_button_top.dart`: `WorkoutButtonTop.start(context)` is the shared start-or-resume action (its widget is no longer on home).
+- `home_start_panel.dart`: Home top: slim Mon–Sun days-trained bar above the Start button.
 - `bouncing_button.dart`: Button with a bounce animation.
 - `search_bar.dart`: Search input widget used in exercise browsing.
 - `empty_exercise_screen.dart`: Empty state UI when no exercises are found.

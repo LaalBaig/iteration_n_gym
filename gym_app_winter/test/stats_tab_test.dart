@@ -6,6 +6,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/screens/stats_tab.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 void main() {
   late AppDatabase db;
@@ -34,14 +35,28 @@ void main() {
     }
   }
 
-  Future<void> pumpStats(WidgetTester tester, {ThemeData? theme, bool withData = true}) async {
-    // iPhone SE width, the narrowest supported screen.
+  Future<void> pumpStats(WidgetTester tester, {ThemeData? theme, bool withData = true, double textScale = 1}) async {
+    // iPhone SE, the smallest supported screen. ResponsiveHelper scales too,
+    // as the app's init() would: heights shrink more than fonts there.
     tester.view.physicalSize = const Size(320 * 3, 568 * 3);
     tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
+    ResponsiveHelper.screenWidth = 320;
+    ResponsiveHelper.screenHeight = 568;
+    addTearDown(() {
+      tester.view.reset();
+      ResponsiveHelper.screenWidth = 390;
+      ResponsiveHelper.screenHeight = 844;
+    });
     await tester.runAsync(() => seed(withData: withData));
     await tester.runAsync(() async {
-      await tester.pumpWidget(MaterialApp(theme: theme, home: const Scaffold(body: StatsTab())));
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const Scaffold(body: StatsTab()),
+      ));
       await Future.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
@@ -59,9 +74,9 @@ void main() {
     await tester.runAsync(() => db.close());
   }
 
-  for (final dark in [false, true]) {
-    testWidgets('every period renders without overflow (${dark ? 'dark' : 'light'})', (tester) async {
-      await pumpStats(tester, theme: dark ? ThemeData.dark() : ThemeData.light());
+  for (final (dark, textScale) in [(false, 1.0), (true, 1.0), (false, 1.3)]) {
+    testWidgets('every period renders without overflow (${dark ? 'dark' : 'light'}, text ×$textScale)', (tester) async {
+      await pumpStats(tester, theme: dark ? ThemeData.dark() : ThemeData.light(), textScale: textScale);
       for (final period in ['This week', 'This month', 'This year', 'All time']) {
         await selectPeriod(tester, period);
         expect(tester.takeException(), isNull, reason: period);
