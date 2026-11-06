@@ -43,6 +43,23 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - **Schema change:** edit tables → bump `schemaVersion` → add a migration step in `onUpgrade` → run build_runner → update the schema table in PROJECT_STATE.md.
 - Commits use conventional prefixes (`feat:`, `fix:`, `chore:`) with a body explaining the why.
 
+## Releasing (App Store + Play Store)
+
+Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstracker` (team 4HP25MYW82, iPhone only, iOS 15+); Android `com.amaan.fitness_tracker_gym_logbook`.
+
+1. Merge the release branch into `main` (`--no-ff`) and build from `main`.
+2. Bump `version:` in `pubspec.yaml` — the only place; iOS (`FLUTTER_BUILD_NAME/NUMBER`) and Android (`flutter.versionCode`) both read it. The build number must exceed **every** build ever uploaded to either store (Play counts uploads that never went live — check App bundle explorer).
+3. `flutter analyze` (baseline 9 infos, 0 errors) and `flutter test`.
+4. `flutter clean && flutter pub get` (always, if native plugins changed since the last release), then `flutter build ipa --release` and `flutter build appbundle --release`.
+5. iOS: Xcode → Window → Organizer → `build/ios/archive/Runner.xcarchive` → Distribute → App Store Connect. Then TestFlight → + Version → attach build → Submit for Review.
+6. Android: upload `build/app/outputs/bundle/release/app-release.aab` to Internal testing, then promote to Production as a staged rollout.
+7. After submitting, tag the release commit: `git tag v1.1.0+6` (format `vX.Y.Z+N`).
+
+Traps:
+- **Debug-signed AAB:** `android/app/build.gradle.kts` silently falls back to debug signing when `android/key.properties` (git-ignored → `~/upload-keystore.jks`) is missing; Play rejects it. Verify with `keytool -printcert -jarfile app-release.aab` — the owner must not be `CN=Android Debug`.
+- **Schema change = data-loss risk.** No backend, so a broken migration destroys user data for good. Before going wide: install the live store build, log data, install the new build over it (TestFlight / Play internal), and check history, stats and exercises. Keep a migration test from the previous shipped schema (see `test/database_exercise_id_test.dart`).
+- Adding a native plugin needs a cold build; a hot restart won't load it.
+
 ## Known traps
 
 - `ExerciseLogs` link to exercises by **`exerciseId`** (v13; nullable, not a declared FK). Always set it when inserting logs. `exerciseName` is only a display snapshot. Permanent delete nulls the id and relabels logs `"[Name] (Deleted)"` (`_detachLogs`). Routes still pass names; resolve with `resolveExerciseId()`.
