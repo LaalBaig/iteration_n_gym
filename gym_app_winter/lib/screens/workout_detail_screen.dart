@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/models/catalog_exercise.dart';
 import 'package:gym_app_winter/screens/workout_history_screen.dart' show confirmAndDeleteWorkout;
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
@@ -32,14 +33,19 @@ class _EditedExercise {
     required this.variant,
     required this.sets,
     required this.note,
+    this.added,
   });
 
   final int key;
   final String name;
-  final String? exerciseId;
+  String? exerciseId;
   final LogSetCardVariant variant;
   List<Map<String, dynamic>> sets;
-  final String? note;
+  String note;
+
+  /// Set when added while editing: its catalog row is only ensured on save,
+  /// and only if it got sets.
+  final CatalogExercise? added;
 }
 
 class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
@@ -54,6 +60,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   late DateTime _end;
   final _descriptionController = TextEditingController();
   List<_EditedExercise> _exercises = [];
+  int _nextKey = 0;
 
   @override
   void dispose() {
@@ -64,7 +71,6 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   Future<void> _startEditing(WorkoutWithLogs item) async {
     final db = DatabaseService().db;
     final edited = <_EditedExercise>[];
-    var key = 0;
     for (final entry in item.logsByExercise.entries) {
       final logs = entry.value;
       final exerciseId = logs.first.exerciseId;
@@ -75,12 +81,12 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           ? variantFromLogs(logs)
           : variantFor(trackingType: row.trackingType, exerciseType: row.exerciseType, category: row.category);
       edited.add(_EditedExercise(
-        key: key++,
+        key: _nextKey++,
         name: entry.key,
         exerciseId: exerciseId,
         variant: variant,
         sets: logsToSetMaps(logs, variant),
-        note: logs.first.notes,
+        note: logs.first.notes ?? '',
       ));
     }
     if (!mounted) return;
@@ -140,9 +146,37 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
       return;
     }
 
+    final toSave = [
+      for (final exercise in _exercises)
+        (exercise, exercise.sets.where((s) => setHasValues(exercise.variant, s)).toList()),
+    ].where((e) => e.$2.isNotEmpty).toList();
+
+    if (toSave.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text("A workout needs at least one set. Delete it instead if you don't want it."),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
+    setState(() => _saving = true);
+    final db = DatabaseService().db;
+    // Added exercises get a catalog row only now that they have sets.
+    for (final (exercise, _) in toSave) {
+      final added = exercise.added;
+      if (added == null || exercise.exerciseId != null) continue;
+      exercise.exerciseId = await db.ensureExerciseRow(
+        id: added.id,
+        name: added.name,
+        category: added.category,
+        exerciseType: added.exerciseType,
+        trackingType: added.trackingType,
+        muscles: added.muscles,
+      );
+    }
+
     final logs = <ExerciseLogsCompanion>[];
-    for (final exercise in _exercises) {
-      final valid = exercise.sets.where((s) => setHasValues(exercise.variant, s)).toList();
+    for (final (exercise, valid) in toSave) {
       for (var i = 0; i < valid.length; i++) {
         final set = valid[i];
         final timed = exercise.variant == LogSetCardVariant.timed;
@@ -154,22 +188,13 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           weight: exercise.variant == LogSetCardVariant.weighted ? ((set['weight'] as int?) ?? 0).toDouble() : 0,
           reps: timed ? 0 : (set['reps'] as int?) ?? 0,
           time: timed ? Value((set['time'] as int?) ?? 0) : const Value.absent(),
-          notes: i == 0 && (exercise.note?.isNotEmpty ?? false) ? Value(exercise.note) : const Value.absent(),
+          notes: i == 0 && exercise.note.isNotEmpty ? Value(exercise.note) : const Value.absent(),
         ));
       }
     }
 
-    if (logs.isEmpty) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text("A workout needs at least one set. Delete it instead if you don't want it."),
-        behavior: SnackBarBehavior.floating,
-      ));
-      return;
-    }
-
-    setState(() => _saving = true);
     final description = _descriptionController.text.trim();
-    await DatabaseService().db.updateWorkoutWithLogs(
+    await db.updateWorkoutWithLogs(
       workoutId: widget.workoutId,
       startTime: _start,
       endTime: _end,
@@ -185,6 +210,37 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
       content: Text("Workout updated"),
       behavior: SnackBarBehavior.floating,
     ));
+  }
+
+  Future<void> _addExercise() async {
+    FocusScope.of(context).unfocus();
+    // Routine mode only picks: it writes nothing to the catalog and leaves
+    // any active workout alone.
+    final picked = await context.push<CatalogExercise>('/add_exercise?mode=routine');
+    if (picked == null || !mounted) return;
+    if (_exercises.any((e) => e.name == picked.name)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text("${picked.name} is already in this workout"),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+    setState(() {
+      _exercises.add(_EditedExercise(
+        key: _nextKey++,
+        name: picked.name,
+        exerciseId: null,
+        variant: variantFor(trackingType: picked.trackingType, exerciseType: picked.exerciseType, category: picked.category),
+        // An explicit empty set: with none, LogSetCard would pull in the
+        // active workout's sets for this exercise.
+        sets: [
+          {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0, 'note': ''},
+        ],
+        note: '',
+        added: picked,
+      ));
+      _dirty = true;
+    });
   }
 
   Future<void> _selectStart() async {
@@ -527,7 +583,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             Padding(
               padding: EdgeInsets.all(ResponsiveHelper.w(24)),
               child: Text(
-                "All exercises removed. Saving needs at least one set.",
+                "No exercises left. Add one below; saving needs at least one set.",
                 style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: ResponsiveHelper.sp(14)),
               ),
             ),
@@ -547,6 +603,11 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                   exercise.sets = sets;
                   _dirty = true;
                 },
+                note: exercise.note,
+                onNoteChanged: (note) {
+                  exercise.note = note;
+                  _dirty = true;
+                },
                 onRemove: () => setState(() {
                   _exercises.remove(exercise);
                   _dirty = true;
@@ -555,6 +616,26 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                 onFinish: (_) {},
               ),
             ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24)),
+            child: OutlinedButton.icon(
+              onPressed: _saving ? null : _addExercise,
+              icon: Icon(Icons.add, color: colorScheme.primary),
+              label: Text(
+                "Add exercise",
+                style: TextStyle(
+                  color: colorScheme.primary,
+                  fontSize: ResponsiveHelper.sp(15),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                minimumSize: Size.fromHeight(ResponsiveHelper.h(48)),
+                side: BorderSide(color: colorScheme.outlineVariant),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ResponsiveHelper.w(14))),
+              ),
+            ),
+          ),
         ],
       ),
     );

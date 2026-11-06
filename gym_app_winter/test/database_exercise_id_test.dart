@@ -208,4 +208,44 @@ void main() {
       expect(await db.getLogsForExercise('Bench Press'), [fresh]);
     });
   });
+
+  group('ensureExerciseRow (adding to a past workout)', () {
+    late AppDatabase db;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+    });
+    tearDown(() => db.close());
+
+    Future<String> ensure(String id, String name) =>
+        db.ensureExerciseRow(id: id, name: name, category: 'Chest', muscles: const ['Chest']);
+
+    test('reuses the active row with that name', () async {
+      await _addExercise(db, 'custom_bench', 'Bench Press');
+      expect(await ensure('bench', 'Bench Press'), 'custom_bench');
+      expect(await db.select(db.exercises).get(), hasLength(1));
+    });
+
+    test('brings a deleted row back with its history', () async {
+      await _addExercise(db, 'bench', 'Bench Press', isDeleted: true, isTracked: false);
+      expect(await ensure('bench', 'Bench Press'), 'bench');
+      final row = await (db.select(db.exercises)..where((t) => t.id.equals('bench'))).getSingle();
+      expect(row.isDeleted, isFalse);
+      expect(row.isTracked, isTrue);
+    });
+
+    test('creates a missing row', () async {
+      expect(await ensure('bench', 'Bench Press'), 'bench');
+      final row = await db.select(db.exercises).getSingle();
+      expect(row.name, 'Bench Press');
+    });
+
+    test('never overwrites a differently named row that has the id', () async {
+      await _addExercise(db, 'bench', 'My Bench');
+      final id = await ensure('bench', 'Bench Press');
+      expect(id, isNot('bench'));
+      final names = (await db.select(db.exercises).get()).map((e) => e.name);
+      expect(names, containsAll(['My Bench', 'Bench Press']));
+    });
+  });
 }

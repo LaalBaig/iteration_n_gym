@@ -78,7 +78,7 @@ Top-level UI pages, one per route. Full list:
 - **`workout_summary_screen.dart`**: Post-workout review shown after finishing.
 - **`save_workout_screen.dart`**: Intermediate screen for naming/saving a workout.
 - **`workout_history_screen.dart`**: Past workouts list with search, period filter and month headers. Also exports `confirmAndDeleteWorkout()`.
-- **`workout_detail_screen.dart`**: One past workout; read-only view plus Edit mode (times, description, sets), saved via `updateWorkoutWithLogs()`.
+- **`workout_detail_screen.dart`**: One past workout; read-only view plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise?mode=routine`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
 - **`see_all_history_screen.dart`**: Full history for a specific exercise.
 - **`exercise_page.dart`**: Detail view for a specific exercise (charts, PRs, history).
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.

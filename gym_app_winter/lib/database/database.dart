@@ -496,6 +496,42 @@ class AppDatabase extends _$AppDatabase {
     return byId.values.toList();
   }
 
+  /// The catalog row that logs of [name], added to a past workout, link to.
+  /// Uses the active row with that name; otherwise brings a deleted one back
+  /// (with its history), or creates the row. Called only for exercises that
+  /// get sets, so adding then removing one leaves the catalog untouched.
+  Future<String> ensureExerciseRow({
+    required String id,
+    required String name,
+    required String category,
+    String? exerciseType,
+    String? trackingType,
+    List<String> muscles = const [],
+  }) async {
+    final rows = await (select(exercises)..where((t) => t.name.equals(name) | t.id.equals(id))).get();
+    final sameName = rows.where((r) => r.name == name).toList();
+    final active = sameName.where((r) => !r.isDeleted).firstOrNull;
+    if (active != null) return active.id;
+    if (sameName.isNotEmpty) {
+      await restoreExercise(sameName.first.id);
+      return sameName.first.id;
+    }
+    // The id may belong to a differently named row; never overwrite it.
+    final newId = rows.isEmpty ? id : '${id}_${DateTime.now().millisecondsSinceEpoch}';
+    await addExerciseWithMuscles(
+      ExercisesCompanion(
+        id: Value(newId),
+        name: Value(name),
+        category: Value(category),
+        lastLog: const Value(''),
+        exerciseType: Value(exerciseType),
+        trackingType: Value(trackingType),
+      ),
+      muscles,
+    );
+    return newId;
+  }
+
   /// Saves an edited past workout: its times/description, and its sets
   /// replaced wholesale by [logs] (in display order), in one transaction.
   Future<void> updateWorkoutWithLogs({

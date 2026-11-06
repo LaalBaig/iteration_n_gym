@@ -37,6 +37,12 @@ class LogSetCard extends StatefulWidget {
   /// padding, so set rows get the full screen width.
   final bool fullWidth;
 
+  /// Editing outside an active workout (with [onChanged]): the exercise note
+  /// to start from, and where edits to it go. Without [onNoteChanged] the
+  /// note row is hidden in that mode.
+  final String? note;
+  final ValueChanged<String>? onNoteChanged;
+
   const LogSetCard({
     super.key,
     required this.exerciseName,
@@ -53,6 +59,8 @@ class LogSetCard extends StatefulWidget {
     this.showCheckmark = true,
     this.isHighlighted = false,
     this.fullWidth = false,
+    this.note,
+    this.onNoteChanged,
   });
 
   @override
@@ -179,6 +187,8 @@ class _LogSetCardState extends State<LogSetCard> {
     
     if (widget.onChanged == null) {
       _exerciseNote = WorkoutManager().getNoteForExercise(widget.exerciseName);
+    } else {
+      _exerciseNote = widget.note ?? '';
     }
 
     if (widget.initialSets != null && widget.initialSets!.isNotEmpty) {
@@ -926,6 +936,7 @@ class _LogSetCardState extends State<LogSetCard> {
                           if (widget.onChanged == null) {
                             WorkoutManager().setNoteForExercise(widget.exerciseName, '');
                           }
+                          widget.onNoteChanged?.call('');
                           Navigator.pop(context);
                         },
                         style: OutlinedButton.styleFrom(
@@ -947,6 +958,7 @@ class _LogSetCardState extends State<LogSetCard> {
                           if (widget.onChanged == null) {
                             WorkoutManager().setNoteForExercise(widget.exerciseName, note);
                           }
+                          widget.onNoteChanged?.call(note);
                           Navigator.pop(context);
                         },
                         style: ElevatedButton.styleFrom(
@@ -1057,8 +1069,8 @@ class _LogSetCardState extends State<LogSetCard> {
             ),
           ),
 
-          // Exercise-level note row (only shown in active workout mode)
-          if (widget.onChanged == null) ...[
+          // Exercise-level note row: active workout, or an editor that saves notes
+          if (widget.onChanged == null || widget.onNoteChanged != null) ...[
             GestureDetector(
               onTap: () => _showExerciseNoteBottomSheet(context),
               child: Padding(
