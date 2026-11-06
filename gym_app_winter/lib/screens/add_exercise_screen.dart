@@ -68,7 +68,13 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
         }
       }
 
-      final combined = [...catalog, ...customCatalog];
+      // A custom exercise wins over a catalog entry of the same name (e.g.
+      // one the catalog added later), so the name isn't listed twice.
+      final customNames = {for (final c in customCatalog) c.name.toLowerCase()};
+      final combined = [
+        ...catalog.where((c) => !customNames.contains(c.name.toLowerCase())),
+        ...customCatalog,
+      ];
       
       if (mounted) {
         setState(() {
