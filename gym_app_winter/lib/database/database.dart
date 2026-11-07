@@ -210,7 +210,12 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(exerciseLogs, exerciseLogs.notes);
           }
           if (from < 13) {
-            await m.addColumn(exerciseLogs, exerciseLogs.exerciseId);
+            // Must be safe to re-run: drift only writes user_version after the
+            // whole open succeeds, with no transaction around it, so a launch
+            // killed mid-upgrade leaves this column in place under v12.
+            if (!await _hasColumn('exercise_logs', 'exercise_id')) {
+              await m.addColumn(exerciseLogs, exerciseLogs.exerciseId);
+            }
             // Link existing history by name, using the same row preference as
             // the app's name lookups: live rows first, then tracked ones.
             // "(Deleted)" logs match no row and stay unlinked.
@@ -221,6 +226,7 @@ class AppDatabase extends _$AppDatabase {
                 ORDER BY e.is_deleted ASC, e.is_tracked DESC, e.id ASC
                 LIMIT 1
               )
+              WHERE exercise_id IS NULL
             ''');
           }
           await _createIndexes();
@@ -238,6 +244,13 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> _createIndexes() => customStatement(
       'CREATE INDEX IF NOT EXISTS idx_exercise_logs_exercise_id ON exercise_logs (exercise_id)');
+
+  // `PRAGMA table_info(...)`, not the pragma_table_info() function: that
+  // needs SQLite 3.16, newer than what older Android versions ship.
+  Future<bool> _hasColumn(String table, String column) async {
+    final rows = await customSelect('PRAGMA table_info($table)').get();
+    return rows.any((r) => r.read<String>('name') == column);
+  }
 
   /// The row a name-based lookup means: a live exercise if there is one,
   /// otherwise a (recently) deleted one. Null when no row has the name.

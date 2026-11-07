@@ -53,7 +53,7 @@ Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstrack
 4. `flutter clean && flutter pub get` (always, if native plugins changed since the last release), then `flutter build ipa --release` and `flutter build appbundle --release`.
 5. iOS: Xcode → Window → Organizer → `build/ios/archive/Runner.xcarchive` → Distribute → App Store Connect. Then TestFlight → + Version → attach build → Submit for Review.
 6. Android: upload `build/app/outputs/bundle/release/app-release.aab` to Internal testing, then promote to Production as a staged rollout.
-7. After submitting, tag the release commit: `git tag v1.1.0+6` (format `vX.Y.Z+N`).
+7. After submitting, tag the release commit: `git tag v1.1.0+7` (format `vX.Y.Z+N`).
 
 Traps:
 - **Debug-signed AAB:** `android/app/build.gradle.kts` silently falls back to debug signing when `android/key.properties` (git-ignored → `~/upload-keystore.jks`) is missing; Play rejects it. Verify with `keytool -printcert -jarfile app-release.aab` — the owner must not be `CN=Android Debug`.
@@ -68,4 +68,5 @@ Traps:
 - A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16).
 - Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
 - Widget tests that touch the DB: use `AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true))` and do DB work inside `tester.runAsync`, or `db.close()` hangs the test forever.
+- Migration steps must be safe to re-run. drift_sqflite runs `onUpgrade` without a transaction and writes `user_version` only after the whole open succeeds, so an interrupted first launch leaves new columns in place under the old version. A bare `addColumn` then throws on every launch and the DB never opens. Guard with `_hasColumn()`, and keep backfills from overwriting data (see the v13 step).
 - Exercise metadata (`exerciseType`/`trackingType`) can be null on old rows; `backfillExerciseMetadata()` repairs at startup — preserve that path.

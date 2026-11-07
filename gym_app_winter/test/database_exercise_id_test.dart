@@ -95,6 +95,40 @@ void main() {
     expect(index, hasLength(1));
   });
 
+  // drift writes user_version only after the whole open succeeds, with no
+  // transaction on drift_sqflite — so a launch killed mid-upgrade leaves the
+  // v13 column in place under version 12. The next launch must still open.
+  test('v12 → v13 recovers when a previous upgrade was interrupted', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory(setup: (raw) {
+      for (final sql in _v12Schema) {
+        raw.execute(sql);
+      }
+      raw.execute('ALTER TABLE exercise_logs ADD COLUMN exercise_id TEXT NULL');
+      raw.execute('CREATE INDEX idx_exercise_logs_exercise_id ON exercise_logs (exercise_id)');
+      raw.execute('''
+        INSERT INTO exercises (id, name, category, last_log, is_deleted, is_tracked) VALUES
+          ('bench', 'Bench Press', 'Chest', '', 0, 1),
+          ('squat', 'Squat', 'Legs', '', 0, 1)
+      ''');
+      raw.execute("INSERT INTO workouts (id, start_time) VALUES ('w1', 0)");
+      raw.execute('''
+        INSERT INTO exercise_logs (workout_id, exercise_name, exercise_id, set_number, weight, reps) VALUES
+          ('w1', 'Bench Press', NULL, 1, 60, 8),
+          ('w1', 'Squat', 'squat_other', 1, 100, 5)
+      ''');
+      raw.execute('PRAGMA user_version = 12');
+    }));
+    addTearDown(db.close);
+
+    final logs = await db.select(db.exerciseLogs).get();
+    expect({for (final l in logs) l.exerciseName: l.exerciseId}, {
+      'Bench Press': 'bench', // backfilled
+      'Squat': 'squat_other', // already linked: left alone
+    });
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.data.values.single, 13);
+  });
+
   group('id-linked history', () {
     late AppDatabase db;
 
