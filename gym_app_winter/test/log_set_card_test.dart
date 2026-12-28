@@ -97,6 +97,16 @@ void main() {
     await teardown(tester);
   });
 
+  testWidgets('repeating a set in the same workout is not a second PR', (tester) async {
+    await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [
+      {'weight': 60, 'reps': 8, 'isCompleted': 1},
+      {'weight': 60, 'reps': 8, 'isCompleted': 1},
+      {'weight': 50, 'reps': 7, 'isCompleted': 1},
+    ]);
+    expect(find.text('PR'), findsOneWidget);
+    await teardown(tester);
+  });
+
   testWidgets('editing a routine value makes the set count without a tick', (tester) async {
     await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [routineSet()]);
 

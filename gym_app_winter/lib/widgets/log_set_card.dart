@@ -9,6 +9,7 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/utils/pr_utils.dart';
 
 enum LogSetCardVariant {
   weighted,
@@ -171,9 +172,9 @@ class _LogSetCardState extends State<LogSetCard> {
   String? _lastNote;
   final TextEditingController _noteController = TextEditingController();
 
-  final Map<int, int> _repMaxes = {};
-  int _maxBodyweightReps = 0;
-  int _maxTimeSeconds = 0;
+  /// Every saved set of this exercise; null until loaded, so no badge
+  /// flashes up before there is something to compare with.
+  PrTracker? _savedPrs;
 
   bool _highlighted = false;
 
@@ -337,35 +338,10 @@ class _LogSetCardState extends State<LogSetCard> {
     final db = DatabaseService().db;
     try {
       final logs = await db.getLogsForExercise(widget.exerciseName);
-      if (mounted) {
-        setState(() {
-          _repMaxes.clear();
-          _maxBodyweightReps = 0;
-          _maxTimeSeconds = 0;
-        });
-      }
+      final savedPrs = PrTracker(widget.variant);
+      logs.forEach(savedPrs.addLog);
+      if (mounted) setState(() => _savedPrs = savedPrs);
       if (logs.isNotEmpty) {
-        // Compute historical PRs
-        for (var log in logs) {
-          if (widget.variant == LogSetCardVariant.weighted) {
-            if (log.reps > 0 && log.weight > 0) {
-              int currentMax = _repMaxes[log.reps] ?? 0;
-              if (log.weight.toInt() > currentMax) {
-                _repMaxes[log.reps] = log.weight.toInt();
-              }
-            }
-          } else if (widget.variant == LogSetCardVariant.bodyweight) {
-            if (log.reps > _maxBodyweightReps) {
-              _maxBodyweightReps = log.reps;
-            }
-          } else if (widget.variant == LogSetCardVariant.timed) {
-            int logTime = log.time ?? log.weight.toInt();
-            if (logTime > _maxTimeSeconds) {
-              _maxTimeSeconds = logTime;
-            }
-          }
-        }
-
         final Map<String, List<ExerciseLog>> grouped = {};
         for (var log in logs) {
           grouped.putIfAbsent(log.workoutId, () => []).add(log);
@@ -391,29 +367,21 @@ class _LogSetCardState extends State<LogSetCard> {
     }
   }
 
-  bool _isPR(_SetData setData) {
-    if (setData.isSuggestion) return false;
-    if (widget.variant == LogSetCardVariant.weighted) {
-      if (setData.reps > 0 && setData.weight > 0) {
-        int previousMax = _repMaxes[setData.reps] ?? 0;
-        if (previousMax == 0) return true; // First time doing these reps
-        return setData.weight > previousMax;
-      }
-    } else if (widget.variant == LogSetCardVariant.bodyweight) {
-      if (setData.reps > 0) {
-        if (_maxBodyweightReps == 0) return true;
-        return setData.reps > _maxBodyweightReps;
-      }
-    } else if (widget.variant == LogSetCardVariant.timed) {
-      // Only a finished set can be a record, not one still being timed.
-      if (setData.isRunning || !setData.isCompleted) return false;
-      int durationSec = setData.durationMs ~/ 1000;
-      if (durationSec > 0) {
-        if (_maxTimeSeconds == 0) return true;
-        return durationSec > _maxTimeSeconds;
-      }
+  /// Which rows are a PR, against saved sets and the rows above. Only where
+  /// sets are being done: a routine is a plan, and the past-workout editor's
+  /// own sets are already among the saved ones.
+  Set<int> _prRows() {
+    if (!widget.showCheckmark || _savedPrs == null) return const {};
+    final tracker = _savedPrs!.copy();
+    final rows = <int>{};
+    for (var i = 0; i < _sets.length; i++) {
+      final set = _sets[i];
+      if (set.isSuggestion) continue;
+      // Only a finished timed set can be a record, not one still running.
+      if (widget.variant == LogSetCardVariant.timed && (set.isRunning || !set.isCompleted)) continue;
+      if (tracker.add(weight: set.weight.toDouble(), reps: set.reps, seconds: set.durationMs ~/ 1000)) rows.add(i);
     }
-    return false;
+    return rows;
   }
 
   void _addSet() {
@@ -1467,7 +1435,7 @@ class _LogSetCardState extends State<LogSetCard> {
               color: colorScheme.onSurface,
             ),
           ),
-          if (_isPR(setData))
+          if (_prRows().contains(index))
             Container(
               margin: EdgeInsets.only(top: 2),
               padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),

@@ -8,6 +8,7 @@ import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
+import 'package:gym_app_winter/utils/pr_utils.dart';
 
 class SeeAllHistoryScreen extends StatefulWidget {
   final String exerciseName;
@@ -105,6 +106,8 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
             return Center(child: CircularProgressIndicator());
           }
 
+          final prIds = prLogIds(logs, variant);
+
           // Group logs by workoutId
           final Map<String, List<ExerciseLogWithWorkout>> groupedLogs = {};
           for (var log in logs) {
@@ -122,6 +125,8 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
               setData: entry.value.map((e) => {
                 'weight': e.log.weight.toInt(),
                 'reps': e.log.reps,
+                'time': e.log.time ?? e.log.weight.toInt(),
+                'isPR': prIds.contains(e.log.id) ? 1 : 0,
               }).toList(),
               variant: variant,
               workoutId: entry.key,
