@@ -31,22 +31,31 @@ class NotificationService {
   }
 
   static const _restCompleteId = 0;
+  static const _restAndroidDetails = AndroidNotificationDetails(
+    'rest_timer',
+    'Rest Timer',
+    channelDescription: 'Notifies when your rest period is over',
+    importance: Importance.high,
+    priority: Priority.high,
+    playSound: true,
+  );
+
+  // Foreground alert on iOS: only the sound is presented, no banner.
+  static const _soundOnlyIosDetails = DarwinNotificationDetails(
+    presentAlert: false,
+    presentBanner: false,
+    presentList: false,
+    presentBadge: false,
+    presentSound: true,
+  );
 
   /// Schedules the rest-complete alert with the OS so it still fires while
   /// the app is suspended (screen off / backgrounded), when Dart timers stop.
   /// Re-scheduling replaces any pending alert, since the id is fixed.
   Future<void> scheduleRestComplete(DateTime at) async {
-    const androidDetails = AndroidNotificationDetails(
-      'rest_timer',
-      'Rest Timer',
-      channelDescription: 'Notifies when your rest period is over',
-      importance: Importance.high,
-      priority: Priority.high,
-      playSound: true,
-    );
     // The present* flags only govern foreground presentation. In-app, the
-    // rest timer already gives haptics, a snackbar and a system sound, so
-    // the notification stays silent and off-screen there. Setting
+    // rest timer gives haptics and a snackbar, and [playRestComplete] makes
+    // the sound, so this one stays silent and off-screen there. Setting
     // presentSound to false would also mute it in the background unless
     // `sound` names a file that doesn't exist, which makes iOS fall back
     // to the default notification sound.
@@ -59,7 +68,7 @@ class NotificationService {
       sound: '',
     );
     const details = NotificationDetails(
-      android: androidDetails,
+      android: _restAndroidDetails,
       iOS: iosDetails,
     );
     await _plugin.zonedSchedule(
@@ -71,6 +80,21 @@ class NotificationService {
       body: 'Time for your next set.',
       notificationDetails: details,
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
+  /// Sounds the rest-over alert now, replacing the scheduled one.
+  /// See [playSetComplete] for why this is a notification.
+  Future<void> playRestComplete() async {
+    await cancelRestComplete();
+    await _plugin.show(
+      id: _restCompleteId,
+      title: 'Rest over',
+      body: 'Time for your next set.',
+      notificationDetails: const NotificationDetails(
+        android: _restAndroidDetails,
+        iOS: _soundOnlyIosDetails,
+      ),
     );
   }
 
@@ -110,7 +134,7 @@ class NotificationService {
 
   /// Sounds the alert now, replacing the scheduled one. It goes through a
   /// notification because Flutter's `SystemSoundType.alert` is ignored on iOS
-  /// and Android. On iOS only the sound is presented, no banner.
+  /// and Android.
   Future<void> playSetComplete() async {
     await cancelSetComplete();
     await _plugin.show(
@@ -119,13 +143,7 @@ class NotificationService {
       body: 'You reached your target time.',
       notificationDetails: const NotificationDetails(
         android: _setAndroidDetails,
-        iOS: DarwinNotificationDetails(
-          presentAlert: false,
-          presentBanner: false,
-          presentList: false,
-          presentBadge: false,
-          presentSound: true,
-        ),
+        iOS: _soundOnlyIosDetails,
       ),
     );
   }

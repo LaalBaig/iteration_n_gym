@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gym_app_winter/main.dart';
@@ -125,12 +126,21 @@ class RestTimerNotifier extends ChangeNotifier {
     notifyListeners();
     if (overdue) return;
 
+    // In the background on iOS the scheduled notification makes the sound;
+    // replacing it here would silence it.
+    final inBackground = defaultTargetPlatform == TargetPlatform.iOS &&
+        (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) !=
+            AppLifecycleState.resumed;
+    if (!inBackground) {
+      NotificationService().playRestComplete().catchError((e) {
+        debugPrint('Rest complete sound failed: $e');
+      });
+    }
+
     // Double haptic feedback pattern
     HapticFeedback.vibrate();
     await Future.delayed(const Duration(milliseconds: 150));
     HapticFeedback.vibrate();
-
-    SystemSound.play(SystemSoundType.alert);
 
     // Show 1-second toast
     scaffoldMessengerKey.currentState?.clearSnackBars();

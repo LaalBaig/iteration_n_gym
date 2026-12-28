@@ -1,3 +1,7 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -65,5 +69,47 @@ void main() {
     });
     await timer.restore();
     expect(timer.isRunning, isFalse);
+  });
+
+  group('sound at the end of the rest (iOS)', () {
+    const channel =
+        MethodChannel('dexterous.com/flutter/local_notifications');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final shown = <Map>[];
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      IOSFlutterLocalNotificationsPlugin.registerWith();
+      shown.clear();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'show') shown.add(call.arguments as Map);
+        return null;
+      });
+    });
+    tearDown(() {
+      TestWidgetsFlutterBinding.instance
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    test('plays while the app is open', () async {
+      timer.start(seconds: 1);
+      await Future.delayed(const Duration(milliseconds: 1600));
+      expect(timer.isRunning, isFalse);
+      expect(shown, hasLength(1));
+      expect(shown.single['platformSpecifics']['presentSound'], isTrue);
+      expect(shown.single['platformSpecifics']['presentBanner'], isFalse);
+    });
+
+    test('leaves the scheduled alert alone in the background', () async {
+      TestWidgetsFlutterBinding.instance
+          .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      timer.start(seconds: 1);
+      await Future.delayed(const Duration(milliseconds: 1600));
+      expect(timer.isRunning, isFalse);
+      expect(shown, isEmpty);
+    });
   });
 }
