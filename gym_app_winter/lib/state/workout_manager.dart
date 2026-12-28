@@ -63,6 +63,38 @@ class PendingCatalogEntry {
       );
 }
 
+/// The set to do now, as the live notification shows it.
+class WorkoutStep {
+  final Exercise exercise;
+  final int index;
+  final int setCount;
+  final LogSetCardVariant variant;
+  final Map<String, dynamic> set;
+
+  const WorkoutStep({
+    required this.exercise,
+    required this.index,
+    required this.setCount,
+    required this.variant,
+    required this.set,
+  });
+
+  bool get isRunning => set['runningSinceMs'] != null;
+
+  /// What the notification can do with this set. A set without values can't be
+  /// ticked, as on the set card.
+  List<WorkoutAction> get actions => [
+        if (variant == LogSetCardVariant.timed)
+          isRunning ? WorkoutAction.stop : WorkoutAction.start
+        else if (setHasValues(variant, set))
+          WorkoutAction.done,
+        if (!isRunning) WorkoutAction.skip,
+      ];
+}
+
+/// The names are also the action ids in the native code.
+enum WorkoutAction { done, start, stop, skip }
+
 class WorkoutManager extends ChangeNotifier {
   static final WorkoutManager _instance = WorkoutManager._internal();
   factory WorkoutManager() => _instance;
@@ -90,6 +122,10 @@ class WorkoutManager extends ChangeNotifier {
 
   // Catalog changes for exercises added this session, keyed by exercise name.
   final Map<String, PendingCatalogEntry> _pendingCatalog = {};
+
+  /// Exercise a set was last done in: [currentStep] continues from there, so
+  /// the order the user really trains in wins over the order of the list.
+  String? _focusExercise;
 
   Timer? _draftSaveDebounce;
   AppLifecycleListener? _lifecycleListener;
@@ -136,22 +172,112 @@ class WorkoutManager extends ChangeNotifier {
   /// filled-in sets the user forgot to tick still count. Empty rows (or a
   /// ticked set that was later cleared) never write zeros. Values a routine
   /// filled in ('isPrefilled') are only a suggestion: they count once the set
-  /// is ticked, or edited (which clears the flag).
+  /// is ticked, or edited (which clears the flag). A set skipped from the
+  /// notification ('isSkipped') doesn't count until it is ticked or edited.
   bool _isSetLogged(String exerciseName, Map<String, dynamic> set) {
     if (set['isPrefilled'] == 1 && set['isCompleted'] != 1) return false;
+    if (set['isSkipped'] == 1) return false;
     return _hasSetValues(exerciseName, set);
   }
 
   bool _hasSetValues(String exerciseName, Map<String, dynamic> set) {
     final exercise = _activeExercises.where((e) => e.name == exerciseName).firstOrNull;
-    final variant = exercise == null
-        ? LogSetCardVariant.weighted
-        : variantFor(
-            trackingType: exercise.trackingType,
-            exerciseType: exercise.exerciseType,
-            category: exercise.category,
-          );
-    return setHasValues(variant, set);
+    return setHasValues(exercise == null ? LogSetCardVariant.weighted : _variantOf(exercise), set);
+  }
+
+  static LogSetCardVariant _variantOf(Exercise exercise) => variantFor(
+        trackingType: exercise.trackingType,
+        exerciseType: exercise.exerciseType,
+        category: exercise.category,
+      );
+
+  /// An exercise whose card was never on screen has no sets yet; the card
+  /// would start with one empty set.
+  List<Map<String, dynamic>> _setsOf(String exerciseName) {
+    final sets = _workoutLogs[exerciseName];
+    return sets == null || sets.isEmpty ? const [{'weight': 0, 'reps': 0, 'isCompleted': 0}] : sets;
+  }
+
+  /// The running set, else the next one neither ticked nor skipped, starting
+  /// at the exercise last worked on and wrapping round. Null when none is left.
+  WorkoutStep? get currentStep {
+    if (!_isActive || _activeExercises.isEmpty) return null;
+    WorkoutStep? find(Exercise exercise, bool Function(Map<String, dynamic>) where) {
+      final sets = _setsOf(exercise.name);
+      final index = sets.indexWhere(where);
+      if (index == -1) return null;
+      return WorkoutStep(
+        exercise: exercise,
+        index: index,
+        setCount: sets.length,
+        variant: _variantOf(exercise),
+        set: sets[index],
+      );
+    }
+
+    for (final exercise in _activeExercises) {
+      final running = find(exercise, (s) => s['runningSinceMs'] != null);
+      if (running != null) return running;
+    }
+    final focus = _activeExercises.indexWhere((e) => e.name == _focusExercise);
+    final first = focus == -1 ? 0 : focus;
+    for (var i = 0; i < _activeExercises.length; i++) {
+      final step = find(
+        _activeExercises[(first + i) % _activeExercises.length],
+        (s) => s['isCompleted'] != 1 && s['isSkipped'] != 1,
+      );
+      if (step != null) return step;
+    }
+    return null;
+  }
+
+  /// Bumped after [perform] changed sets, so cards on screen can follow.
+  final ValueNotifier<int> setsChangedOutside = ValueNotifier<int>(0);
+
+  /// Does what the user pressed in the notification. [exerciseName] and
+  /// [index] name the set that was shown; a press on a set that has moved on
+  /// since (e.g. a double tap) is ignored. Returns whether it was done.
+  bool perform(WorkoutAction action, String exerciseName, int index) {
+    // The app may only just have been woken, after the set's target time.
+    final alarmAt = _setAlarmAtMs;
+    if (alarmAt != null && alarmAt <= DateTime.now().millisecondsSinceEpoch) _onSetAlarm();
+
+    final step = currentStep;
+    if (step == null || step.exercise.name != exerciseName || step.index != index) return false;
+    if (!step.actions.contains(action)) return false;
+
+    var startsRest = false;
+    void write(Map<String, dynamic> set) {
+      final sets = [..._setsOf(exerciseName)];
+      sets[index] = set;
+      _workoutLogs[exerciseName] = sets;
+    }
+
+    switch (action) {
+      case WorkoutAction.done:
+        write({...step.set, 'isCompleted': 1});
+        startsRest = true;
+      case WorkoutAction.skip:
+        write({...step.set, 'isCompleted': 0, 'isSkipped': 1});
+      case WorkoutAction.start:
+        final done = (step.set['time'] as int?) ?? 0;
+        final target = (step.set['targetTime'] as int?) ?? 0;
+        // As on the card: go on from the time done, or again from zero.
+        final from = target > 0 && done >= target ? 0 : done;
+        write({
+          ...step.set,
+          'time': from,
+          'runningSinceMs': DateTime.now().millisecondsSinceEpoch - from * 1000,
+        }..remove('isPrefilled'));
+      case WorkoutAction.stop:
+        _stopRunningSets((s) => identical(s, step.set));
+        startsRest = _workoutLogs[exerciseName]![index]['isCompleted'] == 1;
+    }
+    _focusExercise = exerciseName;
+    if (startsRest) RestTimerNotifier().start();
+    setsChangedOutside.value++;
+    _changed();
+    return true;
   }
 
   int get completedSetsCount {
@@ -272,6 +398,7 @@ class WorkoutManager extends ChangeNotifier {
         'setsCount': _setsCount,
         'activeExercises': _activeExercises.map((e) => e.toMap()).toList(),
         'workoutLogs': _workoutLogs,
+        'focusExercise': _focusExercise,
         'exerciseNotes': _exerciseNotes,
         'newlyCreatedExerciseIds': _newlyCreatedExerciseIds,
         'restoredExerciseIds': _restoredExerciseIds,
@@ -329,6 +456,7 @@ class WorkoutManager extends ChangeNotifier {
     _startTime = DateTime.fromMillisecondsSinceEpoch(startMs);
     _currentExerciseName = (draft['currentExerciseName'] as String?) ?? "No exercise";
     _setsCount = (draft['setsCount'] as int?) ?? 0;
+    _focusExercise = draft['focusExercise'] as String?;
     _isActive = true;
     _isMinimized = true;
     _beginSessionTimers();
@@ -361,6 +489,7 @@ class WorkoutManager extends ChangeNotifier {
     _startTime = DateTime.now();
     _currentExerciseName = "No exercise";
     _setsCount = 0;
+    _focusExercise = null;
     _workoutLogs.clear();
     _exerciseNotes.clear();
     _activeExercises.clear();
@@ -381,6 +510,11 @@ class WorkoutManager extends ChangeNotifier {
   }
 
   void addLogsForExercise(String exerciseName, List<Map<String, dynamic>> sets) {
+    final old = _workoutLogs[exerciseName] ?? const [];
+    for (var i = 0; i < sets.length; i++) {
+      bool active(Map<String, dynamic> s) => s['isCompleted'] == 1 || s['runningSinceMs'] != null;
+      if (active(sets[i]) && (i >= old.length || !active(old[i]))) _focusExercise = exerciseName;
+    }
     _workoutLogs[exerciseName] = sets;
     _changed();
   }
@@ -564,6 +698,7 @@ class WorkoutManager extends ChangeNotifier {
       _exerciseNotes[newExercise.name] = _exerciseNotes.remove(oldName)!;
     }
     _pendingCatalog.remove(oldName);
+    if (_focusExercise == oldName) _focusExercise = newExercise.name;
     if (_currentExerciseName == oldName) {
       _currentExerciseName = newExercise.name;
     }
@@ -599,6 +734,7 @@ class WorkoutManager extends ChangeNotifier {
     rename(_exerciseNotes);
     rename(_pendingCatalog);
     if (_currentExerciseName == oldName) _currentExerciseName = newName;
+    if (_focusExercise == oldName) _focusExercise = newName;
     _changed();
   }
 

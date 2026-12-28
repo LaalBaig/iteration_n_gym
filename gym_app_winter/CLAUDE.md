@@ -59,6 +59,7 @@ Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstrack
 7. After submitting, tag the release commit: `git tag v1.1.0+7` (format `vX.Y.Z+N`).
 
 Traps:
+- **Live workout notification:** the iOS extension `com.laalbaig.fitnesstracker.LiveWorkout` needs its own App ID and profile (automatic signing makes them on the first archive). Its version comes from `pubspec.yaml` too. Play Console asks for a declaration for the "health" foreground service (App content → Foreground service permissions) before the first release with it.
 - **Debug-signed AAB:** `android/app/build.gradle.kts` silently falls back to debug signing when `android/key.properties` (git-ignored → `~/upload-keystore.jks`) is missing; Play rejects it. Verify with `keytool -printcert -jarfile app-release.aab` — the owner must not be `CN=Android Debug`.
 - **Schema change = data-loss risk.** No backend, so a broken migration destroys user data for good. Before going wide: install the live store build, log data, install the new build over it (TestFlight / Play internal), and check history, stats and exercises. Keep a migration test from the previous shipped schema (see `test/database_exercise_id_test.dart`).
 - Adding a native plugin needs a cold build; a hot restart won't load it.
@@ -74,6 +75,8 @@ Traps:
 - `Exercises.category` is not just a label: `Cardio` makes an exercise timed (`variantFor`). When muscles change, pick the category with `categoryForType()`.
 - A custom exercise's type can change, so never read a saved set with the exercise's own type: use `loggedVariant(log, currentVariant)`. Sets from before the change carry `ExerciseLogs.loggedAs`; keep it when rewriting logs.
 - Renaming an exercise must update `ExerciseLogs`, `RoutineExercises` and the active workout: use `updateCustomExercise()` plus `WorkoutManager.renameExercise()`.
+- Live workout notification: Dart decides everything (`LiveWorkout.content()`, `WorkoutManager.perform()`); Swift and Kotlin only draw. A new content key must be added in `LiveWorkoutShared.swift` and `LiveWorkoutService.kt` too. Code that changes sets outside `LogSetCard` must bump `setsChangedOutside`, or the card on screen writes its old rows back.
+- `LiveWorkoutIntent` runs in the app's process, which iOS may start without a window and so without Dart. Such presses wait in `UserDefaults` until `LiveWorkout.attach()`.
 - Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
 - Widget tests that touch the DB: use `AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true))` and do DB work inside `tester.runAsync`, or `db.close()` hangs the test forever.
 - Migration steps must be safe to re-run. drift_sqflite runs `onUpgrade` without a transaction and writes `user_version` only after the whole open succeeds, so an interrupted first launch leaves new columns in place under the old version. A bare `addColumn` then throws on every launch and the DB never opens. Guard with `_hasColumn()`, and keep backfills from overwriting data (see the v13 step).

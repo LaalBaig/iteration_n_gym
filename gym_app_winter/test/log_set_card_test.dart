@@ -130,6 +130,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the card follows the notification; a skip is shown and undone by a tick', (tester) async {
+    await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [routineSet(), routineSet()]);
+    manager.perform(WorkoutAction.done, 'Bench Press', 0);
+    manager.perform(WorkoutAction.skip, 'Bench Press', 1);
+    await tester.pump();
+    expect(find.text('Skipped'), findsOneWidget);
+    expect(manager.completedSetsCount, 1);
+
+    // The card writes its own rows back: both changes must be in them.
+    await tester.tap(find.byIcon(Icons.check_rounded).last);
+    await tester.pump();
+    expect(find.text('Skipped'), findsNothing);
+    expect(manager.getLogsForExercise('Bench Press')!.map((s) => s['isCompleted']), [1, 1]);
+    expect(manager.completedSetsCount, 2);
+    expect(tester.takeException(), isNull);
+    await teardown(tester);
+  });
+
+  testWidgets('a timed set started and stopped from the notification runs on the card', (tester) async {
+    await pumpCard(tester, 'Plank', LogSetCardVariant.timed, [
+      {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0, 'targetTime': 60},
+    ], trackingType: 'Time based');
+    expect(find.byIcon(Icons.stop), findsNothing);
+    manager.perform(WorkoutAction.start, 'Plank', 0);
+    await tester.pump();
+    expect(find.byIcon(Icons.stop), findsOneWidget);
+    manager.perform(WorkoutAction.stop, 'Plank', 0);
+    await tester.pump();
+    expect(find.byIcon(Icons.stop), findsNothing);
+    await teardown(tester);
+  });
+
   testWidgets('ticking a set starts the rest timer (FT-18)', (tester) async {
     await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [
       {'weight': 60, 'reps': 8, 'isCompleted': 0},

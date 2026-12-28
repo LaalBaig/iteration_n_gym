@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gym_app_winter/services/live_workout.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 
@@ -52,6 +53,8 @@ class _SplashScreenState extends State<SplashScreen>
       // was killed. Done here rather than in main() so the global minimized
       // bar doesn't appear over the splash animation.
       if (done) await _restoreInProgressSession();
+      // After the restore, or a notification left by a killed app would end.
+      LiveWorkout().attach();
       if (mounted) context.go(done ? '/' : '/onboarding');
     });
   }
