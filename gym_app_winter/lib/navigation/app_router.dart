@@ -12,7 +12,7 @@ import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/screens/workout_history_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
-import 'package:gym_app_winter/database/database.dart' show RoutineWithExercises;
+import 'package:gym_app_winter/database/database.dart' show Exercise, RoutineWithExercises;
 import 'package:gym_app_winter/screens/create_routine_screen.dart';
 import 'package:gym_app_winter/screens/explore_routines_screen.dart';
 import 'package:gym_app_winter/screens/export_history_screen.dart';
@@ -101,7 +101,7 @@ class AppRouter {
       ),
       GoRoute(
         path: '/custom',
-        builder: (context, state) => const CustomExerciseScreen(),
+        builder: (context, state) => CustomExerciseScreen(exercise: state.extra as Exercise?),
       ),
       GoRoute(
         path: '/see_all_history/:exerciseName',

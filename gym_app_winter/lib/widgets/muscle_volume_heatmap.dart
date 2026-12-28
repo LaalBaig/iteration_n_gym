@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/insight_card.dart';
 
-/// Sets per category per time column (see `categoryHeatmap`). Counting sets
+/// Sets per muscle per time column (see `muscleHeatmap`). Counting sets
 /// keeps one unit across rows, so a cardio row and a lifting row compare
 /// fairly.
 class MuscleVolumeHeatmap extends StatelessWidget {
   final List<String> rows;
-  final List<List<int>> cells;
+  final List<List<double>> cells;
   final List<String> columnLabels;
   final String periodLabel;
 
@@ -42,7 +43,7 @@ class MuscleVolumeHeatmap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    var maxSets = 0;
+    var maxSets = 0.0;
     for (final row in cells) {
       for (final v in row) {
         if (v > maxSets) maxSets = v;
@@ -55,14 +56,14 @@ class MuscleVolumeHeatmap extends StatelessWidget {
     return InsightCard(
       title: 'Muscle Heatmap',
       icon: Icons.grid_on_rounded,
-      subtitle: 'Sets per category · $periodLabel',
-      child: Column(
+      subtitle: 'Sets per muscle · $periodLabel',
+      child: rows.isEmpty ? const StatsEmptyState(message: 'Nothing logged in this period') : Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Pinned category labels
+              // Pinned muscle labels
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -123,7 +124,7 @@ class MuscleVolumeHeatmap extends StatelessWidget {
                                   triggerMode: TooltipTriggerMode.tap,
                                   preferBelow: false,
                                   message: '${rows[r]} · ${columnLabels[c]}: '
-                                      '${cells[r][c]} ${cells[r][c] == 1 ? 'set' : 'sets'}',
+                                      '${formatSets(cells[r][c])}',
                                   child: Container(
                                     width: cellSize,
                                     height: cellSize,
@@ -143,6 +144,11 @@ class MuscleVolumeHeatmap extends StatelessWidget {
             ],
           ),
           SizedBox(height: ResponsiveHelper.h(16)),
+          Text(
+            'A set counts 1 for the main muscle and 0.5 for each other muscle.',
+            style: TextStyle(fontSize: ResponsiveHelper.sp(11), color: colorScheme.onSurfaceVariant),
+          ),
+          SizedBox(height: ResponsiveHelper.h(8)),
           // Heatmap Legend
           Row(
             mainAxisAlignment: MainAxisAlignment.end,

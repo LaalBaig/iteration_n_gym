@@ -9,11 +9,17 @@ import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:drift/drift.dart' hide Column;
+import 'package:gym_app_winter/constants/muscles.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 class CustomExerciseScreen extends StatefulWidget {
-  const CustomExerciseScreen({super.key});
+  const CustomExerciseScreen({super.key, this.exercise});
+
+  /// The custom exercise to edit; null to create a new one.
+  final Exercise? exercise;
 
   @override
   State<CustomExerciseScreen> createState() => _CustomExerciseScreenState();
@@ -27,18 +33,208 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
   String _selectedExerciseType = 'Weights'; 
   String _selectedTrackingType = 'Weight based'; 
   
-  final List<String> _commonMuscles = [
-    'Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 
-    'Triceps', 'Biceps', 'Lats', 'Glutes', 'Hamstrings', 'Quads', 'Front Delt'
-  ];
+  /// In the order they were picked: the first is the main muscle.
   final Set<String> _selectedMuscles = {};
   bool _showAdvancedOptions = false;
   bool _isSaving = false;
+
+  bool get _isEditing => widget.exercise != null;
+
+  /// How the exercise being edited is logged now.
+  LogSetCardVariant get _currentType => variantFor(
+        trackingType: widget.exercise!.trackingType,
+        exerciseType: widget.exercise!.exerciseType,
+        category: widget.exercise!.category,
+      );
+
+  LogSetCardVariant get _selectedType =>
+      variantFor(trackingType: _selectedTrackingType, exerciseType: _selectedExerciseType);
+
+  bool get _typeChanged => _isEditing && _selectedType != _currentType;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isEditing) {
+      _nameController.text = widget.exercise!.name;
+      final timed = _currentType == LogSetCardVariant.timed;
+      _selectedTrackingType = timed ? 'Time based' : 'Weight based';
+      _selectedExerciseType = _currentType == LogSetCardVariant.weighted ? 'Weights' : 'Bodyweight';
+      _showAdvancedOptions = timed;
+      _loadMuscles(widget.exercise!.id);
+    }
+  }
+
+  Future<void> _loadMuscles(String id) async {
+    // Saving before this finished would drop the current muscles.
+    _isSaving = true;
+    try {
+      final muscles = await DatabaseService().db.getMusclesForExercise(id);
+      if (mounted) setState(() => _selectedMuscles.addAll(muscles.map((m) => m.muscle.name)));
+    } catch (e) {
+      debugPrint('Loading muscles failed: $e');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
     super.dispose();
+  }
+
+  void _showMessage(String text) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+  }
+
+  /// Why [name] can't be used, or null if it can.
+  Future<String?> _nameProblem(AppDatabase db, String name) async {
+    final lower = name.toLowerCase();
+    final editing = widget.exercise;
+    // Only the name's own case changed, or nothing did.
+    if (editing != null && editing.name.toLowerCase() == lower) return null;
+
+    _cachedCatalogJson ??= jsonDecode(
+      await rootBundle.loadString('assets/exercises.json'),
+    ) as List<dynamic>;
+    final inCatalog = _cachedCatalogJson!.any((json) => (json['name'] as String).trim().toLowerCase() == lower);
+    final sameName = await (db.select(db.exercises)..where((t) => t.name.lower().equals(lower))).get();
+    if (inCatalog || sameName.any((ex) => !ex.isDeleted)) return "An exercise named '$name' already exists";
+    if (sameName.any((ex) => ex.isDeleted && ex.isTracked)) {
+      return editing == null
+          ? "'$name' was previously deleted. Restore it from Recently Deleted instead."
+          : "A deleted exercise is named '$name'. Restore or delete it in Recently Deleted first.";
+    }
+    // Routines and the active workout know exercises only by name, so taking
+    // a name they already use would merge two exercises.
+    if (editing != null &&
+        (await db.isNameUsedInRoutine(name) ||
+            WorkoutManager().activeExercises.any((e) => e.name.toLowerCase() == lower))) {
+      return "'$name' is already used in a routine or in the active workout";
+    }
+    return null;
+  }
+
+  Future<bool> _confirmTypeChange() async {
+    final colorScheme = Theme.of(context).colorScheme;
+    final label = switch (_selectedType) {
+      LogSetCardVariant.timed => "time-based",
+      LogSetCardVariant.bodyweight => "bodyweight",
+      LogSetCardVariant.weighted => "weights",
+    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: colorScheme.surface,
+        title: Text("Change the type to $label?", style: TextStyle(color: colorScheme.onSurface)),
+        content: Text(
+          "Sets you already logged stay in your history as they were. New sets use the new type, with their own "
+          "records and chart.\n\nIf a routine has this exercise, its planned values are cleared.",
+          style: TextStyle(color: colorScheme.onSurface),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text("Cancel", style: TextStyle(color: colorScheme.onSurfaceVariant)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text("Change type", style: TextStyle(color: colorScheme.primary)),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return _showMessage("Please enter an exercise name");
+    if (_selectedMuscles.isEmpty) return _showMessage("Please select at least one muscle group");
+
+    // The workout's sets are already filled in for the current type.
+    if (_typeChanged && WorkoutManager().activeExercises.any((e) => e.name == widget.exercise!.name)) {
+      return _showMessage("This exercise is in the active workout. Finish or discard it, then change the type.");
+    }
+
+    setState(() => _isSaving = true);
+    final db = DatabaseService().db;
+    try {
+      final problem = await _nameProblem(db, name);
+      if (problem != null) {
+        if (mounted) _showMessage(problem);
+        return;
+      }
+
+      if (_typeChanged) {
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+        if (!await _confirmTypeChange() || !mounted) return;
+        setState(() => _isSaving = true);
+      }
+
+      final muscles = _selectedMuscles.toList();
+      final editing = widget.exercise;
+      // Untouched types are kept exactly as stored.
+      final keepType = editing != null && !_typeChanged;
+      final exerciseType = keepType ? editing.exerciseType : _selectedExerciseType;
+      final trackingType = keepType ? editing.trackingType : _selectedTrackingType;
+      final category = categoryForType(
+        keepType ? _currentType : _selectedType,
+        trackingType: trackingType,
+        exerciseType: exerciseType,
+        muscles: muscles,
+        current: editing?.category,
+      );
+      final String id;
+      if (editing != null) {
+        id = editing.id;
+        await db.updateCustomExercise(
+          id: id,
+          name: name,
+          category: category,
+          muscles: muscles,
+          newType: _typeChanged ? (exerciseType: _selectedExerciseType, trackingType: _selectedTrackingType) : null,
+          previousType: _typeChanged ? _currentType.name : null,
+        );
+        WorkoutManager().renameExercise(editing.name, name, category: category);
+      } else {
+        id = 'custom_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(0xFFFFFF)}';
+        await db.addExerciseWithMuscles(
+          ExercisesCompanion(
+            id: Value(id),
+            name: Value(name),
+            category: Value(category),
+            lastLog: const Value(""),
+            exerciseType: Value(exerciseType),
+            trackingType: Value(trackingType),
+          ),
+          muscles,
+        );
+        if (WorkoutManager().isActive) WorkoutManager().trackNewlyCreatedExercise(id);
+      }
+
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop(CatalogExercise(
+          id: id,
+          name: name,
+          category: category,
+          muscles: muscles,
+          exerciseType: exerciseType,
+          trackingType: trackingType,
+        ));
+      } else {
+        context.go('/');
+      }
+    } catch (e) {
+      if (mounted) _showMessage("Failed to save exercise: $e");
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Widget _buildSectionTitle(String title) {
@@ -124,7 +320,7 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
           },
         ),
         title: Text(
-          "Create Custom Exercise",
+          _isEditing ? "Edit Custom Exercise" : "Create Custom Exercise",
           style: TextStyle(
             color: colorScheme.onSurface,
             fontSize: ResponsiveHelper.sp(20),
@@ -139,125 +335,7 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
             width: double.infinity,
             height: 56,
             child: ElevatedButton(
-              onPressed: _isSaving ? null : () async {
-                final name = _nameController.text.trim();
-                if (name.isEmpty) {
-                  ScaffoldMessenger.of(context).clearSnackBars();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text("Please enter an exercise name"),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                  return;
-                }
-
-                if (_selectedMuscles.isEmpty) {
-                  ScaffoldMessenger.of(context).clearSnackBars();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text("Please select at least one muscle group"),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                  return;
-                }
-                
-                final localContext = context;
-                
-                setState(() {
-                  _isSaving = true;
-                });
-                
-                final db = DatabaseService().db;
-                
-                try {
-                  _cachedCatalogJson ??= jsonDecode(
-                    await rootBundle.loadString('assets/exercises.json'),
-                  ) as List<dynamic>;
-                  final isDuplicateAsset = _cachedCatalogJson!.any((json) =>
-                      (json['name'] as String).trim().toLowerCase() == name.toLowerCase());
-
-                  final matchingDbExercises = await (db.select(db.exercises)
-                    ..where((t) => t.name.lower().equals(name.toLowerCase()))).get();
-                  final isDuplicateDb = matchingDbExercises.any((ex) => !ex.isDeleted);
-                  final isSoftDeleted = !isDuplicateDb && matchingDbExercises.any((ex) => ex.isDeleted && ex.isTracked);
-
-                  if (isDuplicateAsset || isDuplicateDb) {
-                    if (!localContext.mounted) return;
-                    setState(() {
-                      _isSaving = false;
-                    });
-                    ScaffoldMessenger.of(localContext).clearSnackBars();
-                    ScaffoldMessenger.of(localContext).showSnackBar(
-                      SnackBar(
-                        content: Text("An exercise named '$name' already exists"),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                    return;
-                  }
-
-                  if (isSoftDeleted) {
-                    if (!localContext.mounted) return;
-                    setState(() {
-                      _isSaving = false;
-                    });
-                    ScaffoldMessenger.of(localContext).clearSnackBars();
-                    ScaffoldMessenger.of(localContext).showSnackBar(
-                      SnackBar(
-                        content: Text("'$name' was previously deleted. Restore it from Recently Deleted instead."),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                    return;
-                  }
-
-                  final id = 'custom_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(0xFFFFFF)}';
-                  await db.addExerciseWithMuscles(
-                    ExercisesCompanion(
-                      id: Value(id),
-                      name: Value(name),
-                      category: Value(_selectedMuscles.isNotEmpty ? _selectedMuscles.first : 'Custom'),
-                      lastLog: const Value(""),
-                      exerciseType: Value(_selectedExerciseType),
-                      trackingType: Value(_selectedTrackingType),
-                    ),
-                    _selectedMuscles.toList(),
-                  );
-
-                  if (WorkoutManager().isActive) {
-                    WorkoutManager().trackNewlyCreatedExercise(id);
-                  }
-
-                  if (!localContext.mounted) return;
-                  setState(() {
-                    _isSaving = false;
-                  });
-                  final newExercise = CatalogExercise(
-                    id: id,
-                    name: name,
-                    category: _selectedMuscles.isNotEmpty ? _selectedMuscles.first : 'Custom',
-                    muscles: _selectedMuscles.toList(),
-                    exerciseType: _selectedExerciseType,
-                    trackingType: _selectedTrackingType,
-                  );
-                  if (localContext.canPop()) {
-                    localContext.pop(newExercise);
-                  } else {
-                    localContext.go('/');
-                  }
-                } catch (e) {
-                  if (!localContext.mounted) return;
-                  setState(() {
-                    _isSaving = false;
-                  });
-                  ScaffoldMessenger.of(localContext).clearSnackBars();
-                  ScaffoldMessenger.of(localContext).showSnackBar(
-                    SnackBar(content: Text("Failed to save exercise: $e")),
-                  );
-                }
-              },
+              onPressed: _isSaving ? null : _save,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colorScheme.primary,
                 foregroundColor: colorScheme.onPrimary,
@@ -276,7 +354,7 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
                       ),
                     )
                   : Text(
-                      "Add custom exercise",
+                      _isEditing ? "Save changes" : "Add custom exercise",
                       style: TextStyle(
                         color: colorScheme.onPrimary,
                         fontSize: ResponsiveHelper.sp(16),
@@ -295,7 +373,7 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildSectionTitle("Name of the new exercise"),
+              _buildSectionTitle(_isEditing ? "Name" : "Name of the new exercise"),
               Container(
                 decoration: BoxDecoration(
                   color: colorScheme.surfaceContainerHighest,
@@ -407,14 +485,23 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
               ],
               
               _buildSectionTitle("Target Muscles *"),
+              Text(
+                "The first muscle you pick is the main one. It counts a full set in Stats, each other muscle half a set.",
+                style: TextStyle(fontSize: ResponsiveHelper.sp(13), color: colorScheme.onSurfaceVariant),
+              ),
+              SizedBox(height: ResponsiveHelper.h(12)),
               Wrap(
                 spacing: 8.0,
                 runSpacing: 8.0,
-                children: _commonMuscles.map((muscle) {
+                children: [
+                  ...allMuscles,
+                  // e.g. a category an old version stored as a muscle
+                  ..._selectedMuscles.where((m) => !allMuscles.contains(m)),
+                ].map((muscle) {
                   final isSelected = _selectedMuscles.contains(muscle);
                   return FilterChip(
                     label: Text(
-                      muscle,
+                      muscle == _selectedMuscles.firstOrNull ? "$muscle (main)" : muscle,
                       style: TextStyle(
                         color: isSelected ? colorScheme.primary : colorScheme.onSurface,
                       ),

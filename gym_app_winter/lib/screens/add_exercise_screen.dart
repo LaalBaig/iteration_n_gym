@@ -55,7 +55,7 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
       // Load all active custom exercises from database
       final List<CatalogExercise> customCatalog = [];
       for (final ex in dbExercises) {
-        if (ex.id.startsWith('custom_') && !ex.isDeleted) {
+        if (isCustomExerciseId(ex.id) && !ex.isDeleted) {
           final muscles = await db.getMusclesForExercise(ex.id);
           customCatalog.add(CatalogExercise(
             id: ex.id,
@@ -195,7 +195,7 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
                 itemCount: filteredExerciseList.length,
                 itemBuilder: (context, index) {
                   final exercise = filteredExerciseList[index];
-                  final isCustom = exercise.id.startsWith('custom_');
+                  final isCustom = isCustomExerciseId(exercise.id);
                   return ExerciseTile(
                     title: exercise.name,
                     subtitle: "",

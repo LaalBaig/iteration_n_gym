@@ -206,8 +206,6 @@ class _RoutineCardState extends State<_RoutineCard> {
                               fontSize: ResponsiveHelper.sp(14),
                               color: colorScheme.onSurfaceVariant,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],

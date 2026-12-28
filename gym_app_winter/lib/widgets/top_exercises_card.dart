@@ -101,7 +101,6 @@ class _RankedBarRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         label,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: ResponsiveHelper.sp(13),
                           fontWeight: FontWeight.w600,

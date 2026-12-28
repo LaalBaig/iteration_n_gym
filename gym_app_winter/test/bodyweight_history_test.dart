@@ -25,12 +25,15 @@ void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
   for (final interrupted in [false, true]) {
-    test('v13 → v14 keeps every workout${interrupted ? ' after an interrupted upgrade' : ''}', () async {
+    test('v13 → v15 keeps every workout${interrupted ? ' after an interrupted upgrade' : ''}', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory(setup: (raw) {
         for (final sql in _v13Schema) {
           raw.execute(sql);
         }
-        if (interrupted) raw.execute('ALTER TABLE workouts ADD COLUMN bodyweight_kg REAL NULL');
+        if (interrupted) {
+          raw.execute('ALTER TABLE workouts ADD COLUMN bodyweight_kg REAL NULL');
+          raw.execute('ALTER TABLE exercise_logs ADD COLUMN logged_as TEXT NULL');
+        }
         raw.execute("INSERT INTO workouts (id, start_time, description) VALUES ('w1', 0, 'Leg day'), ('w2', 100, NULL)");
         raw.execute("INSERT INTO exercise_logs (workout_id, exercise_id, exercise_name, set_number, weight, reps) VALUES ('w1', 'squat', 'Squat', 1, 100, 5)");
         raw.execute('PRAGMA user_version = 13');
@@ -42,12 +45,12 @@ void main() {
       expect(workouts.first.description, 'Leg day');
       expect(workouts.map((w) => w.bodyweightKg), [null, null]);
       final log = (await db.select(db.exerciseLogs).get()).single;
-      expect((log.exerciseId, log.weight, log.reps), ('squat', 100, 5));
+      expect((log.exerciseId, log.weight, log.reps, log.loggedAs), ('squat', 100, 5, null));
 
       await db.fillMissingBodyweight(80);
       expect((await db.select(db.workouts).get()).map((w) => w.bodyweightKg), [80, 80]);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data.values.single, 14);
+      expect(version.data.values.single, 15);
     });
   }
 

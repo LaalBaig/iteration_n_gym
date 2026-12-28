@@ -34,6 +34,7 @@ class _EditedExercise {
     required this.variant,
     required this.sets,
     required this.note,
+    this.loggedAs,
     this.added,
   });
 
@@ -43,6 +44,9 @@ class _EditedExercise {
   final LogSetCardVariant variant;
   List<Map<String, dynamic>> sets;
   String note;
+
+  /// Kept as stored, see `ExerciseLogs.loggedAs`.
+  final String? loggedAs;
 
   /// Set when added while editing: its catalog row is only ensured on save,
   /// and only if it got sets.
@@ -59,6 +63,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   bool _saving = false;
   late DateTime _start;
   late DateTime _end;
+  bool _isStandalone = false;
   final _descriptionController = TextEditingController();
   List<_EditedExercise> _exercises = [];
   int _nextKey = 0;
@@ -80,12 +85,16 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           : await (db.select(db.exercises)..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
       final variant = row == null
           ? variantFromLogs(logs)
-          : variantFor(trackingType: row.trackingType, exerciseType: row.exerciseType, category: row.category);
+          : loggedVariant(
+              logs.first,
+              variantFor(trackingType: row.trackingType, exerciseType: row.exerciseType, category: row.category),
+            );
       edited.add(_EditedExercise(
         key: _nextKey++,
         name: entry.key,
         exerciseId: exerciseId,
         variant: variant,
+        loggedAs: logs.first.loggedAs,
         sets: logsToSetMaps(logs, variant),
         note: logs.first.notes ?? '',
       ));
@@ -94,6 +103,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     setState(() {
       _start = item.workout.startTime;
       _end = item.workout.endTime ?? item.workout.startTime;
+      _isStandalone = item.workout.isStandalone;
       _descriptionController.text = item.workout.description ?? '';
       _exercises = edited;
       _dirty = false;
@@ -139,7 +149,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     FocusScope.of(context).unfocus();
     final messenger = ScaffoldMessenger.of(context);
 
-    if (!_end.isAfter(_start)) {
+    // A standalone log starts and ends at the same moment.
+    if (_isStandalone ? _end.isBefore(_start) : !_end.isAfter(_start)) {
       messenger.showSnackBar(const SnackBar(
         content: Text("The end time must be after the start time."),
         behavior: SnackBarBehavior.floating,
@@ -185,6 +196,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           workoutId: widget.workoutId,
           exerciseId: Value(exercise.exerciseId),
           exerciseName: exercise.name,
+          loggedAs: Value(exercise.loggedAs),
           setNumber: i + 1,
           weight: exercise.variant == LogSetCardVariant.weighted ? setWeight(set) : 0,
           reps: timed ? 0 : (set['reps'] as int?) ?? 0,
@@ -381,7 +393,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     final workout = item.workout;
     final end = workout.endTime;
     final sameDay = end == null || DateUtils.isSameDay(workout.startTime, end);
-    final timeRange = end == null
+    final timeRange = end == null || !end.isAfter(workout.startTime)
         ? DateFormat('h:mm a').format(workout.startTime)
         : '${DateFormat('h:mm a').format(workout.startTime)} – ${DateFormat(sameDay ? 'h:mm a' : 'EEE h:mm a').format(end)}';
 
@@ -404,7 +416,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
         SizedBox(height: ResponsiveHelper.h(20)),
         Row(
           children: [
-            Expanded(child: _buildStat("Duration", formatWorkoutDuration(workout.startTime, end), colorScheme)),
+            if (!workout.isStandalone)
+              Expanded(child: _buildStat("Duration", formatWorkoutDuration(workout.startTime, end), colorScheme)),
             Expanded(child: _buildStat("Exercises", item.exerciseNames.length.toString(), colorScheme)),
             Expanded(child: _buildStat("Sets", item.logs.length.toString(), colorScheme)),
           ],

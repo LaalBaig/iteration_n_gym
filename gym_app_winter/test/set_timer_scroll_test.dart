@@ -85,7 +85,9 @@ void main() {
     }
 
     await tester.pumpWidget(const SizedBox());
-    for (var i = 0; i < 10; i++) {
+    var drained = false;
+    WorkoutDraftStore().load().whenComplete(() => drained = true);
+    for (var i = 0; i < 500 && !drained; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
       await tester.pump();
     }

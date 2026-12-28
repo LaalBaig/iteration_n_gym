@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app_winter/constants/muscles.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
@@ -26,6 +27,12 @@ void main() {
       expect(['Reps', 'Time Based'], contains(e['trackingType']), reason: name);
       expect(e['muscles'], isNotEmpty, reason: name);
     }
+  });
+
+  test('every catalog muscle can be picked for a custom exercise', () {
+    final used = {for (final e in catalog) ...List<String>.from(e['muscles'])};
+    expect(used.difference(allMuscles.toSet()), isEmpty);
+    expect(allMuscles.toSet(), hasLength(allMuscles.length));
   });
 
   test('cardio is always timed', () {

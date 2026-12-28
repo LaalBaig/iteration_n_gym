@@ -92,6 +92,47 @@ void main() {
     await teardown(tester);
   });
 
+  testWidgets('a standalone log (same start and end) can be edited and saved', (tester) async {
+    await tester.runAsync(() async {
+      await seed();
+      final at = DateTime(2026, 11, 3, 18);
+      await (db.update(db.workouts)..where((t) => t.id.equals('w1')))
+          .write(WorkoutsCompanion(startTime: Value(at), endTime: Value(at), isStandalone: const Value(true)));
+      await tester.pumpWidget(const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')));
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(find.text('6:00 PM'), findsOneWidget);
+    expect(find.text('Duration'), findsNothing);
+
+    await settle(tester, () => tester.tap(find.text('Edit')));
+    await settle(tester, () => tester.tap(find.widgetWithText(TextButton, 'Save')));
+    expect(find.text('Workout updated'), findsOneWidget);
+    await teardown(tester);
+  });
+
+  testWidgets('sets logged before a type change open and save as their old type', (tester) async {
+    await tester.runAsync(() async {
+      await seed();
+      await db.addExercise(ExercisesCompanion.insert(
+        id: 'custom_1', name: 'Bench Press', category: 'Chest', lastLog: '', trackingType: const Value('Time based'),
+      ));
+      await (db.update(db.exerciseLogs)..where((t) => t.exerciseName.equals('Bench Press')))
+          .write(const ExerciseLogsCompanion(exerciseId: Value('custom_1'), loggedAs: Value('weighted')));
+      await tester.pumpWidget(const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')));
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    await settle(tester, () => tester.tap(find.text('Edit')));
+    expect(tester.widget<LogSetCard>(find.byType(LogSetCard).first).variant, LogSetCardVariant.weighted);
+    await settle(tester, () => tester.tap(find.widgetWithText(TextButton, 'Save')));
+
+    final log = await tester.runAsync(
+        () => (db.select(db.exerciseLogs)..where((t) => t.exerciseName.equals('Bench Press'))).getSingle());
+    expect((log!.weight, log.reps, log.time, log.loggedAs), (60, 8, null, 'weighted'));
+    await teardown(tester);
+  });
+
   testWidgets('renders in dark mode', (tester) async {
     await pumpScreen(tester, theme: ThemeData.dark());
     expect(find.text('Bench Press'), findsOneWidget);

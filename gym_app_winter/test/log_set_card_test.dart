@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -62,7 +64,9 @@ void main() {
     // A draft save may have started on the fake clock (pumping past its 300 ms
     // debounce). Its file I/O needs real time, its callbacks need pumps; drain
     // both, or load() below waits on it forever.
-    for (var i = 0; i < 10; i++) {
+    var drained = false;
+    WorkoutDraftStore().load().whenComplete(() => drained = true);
+    for (var i = 0; i < 500 && !drained; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
       await tester.pump();
     }
@@ -94,6 +98,46 @@ void main() {
     expect(inputColor(tester), colors.onSurface);
     expect(find.text('PR'), findsOneWidget);
     expect(manager.completedSetsCount, 1);
+    await teardown(tester);
+  });
+
+  testWidgets('a long exercise name wraps instead of being cut off', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    const name = 'Single Arm Half Kneeling Cable Lateral Raise Hold';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: LogSetCard(
+            exerciseName: name,
+            headerTitle: name,
+            showLogButton: false,
+            showCheckmark: false,
+            initialSets: const [{'weight': 0, 'reps': 0}],
+            onChanged: (_) {},
+            onRemove: () {},
+            onAddSet: () {},
+            onFinish: (_) {},
+          ),
+        ),
+      ),
+    ));
+    final title = tester.renderObject<RenderParagraph>(find.text(name));
+    expect(title.didExceedMaxLines, isFalse);
+    expect(title.overflow, isNot(TextOverflow.ellipsis));
+    expect(title.size.height, greaterThan(40)); // more than one line
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ticking a set starts the rest timer (FT-18)', (tester) async {
+    await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [
+      {'weight': 60, 'reps': 8, 'isCompleted': 0},
+    ]);
+    expect(RestTimerNotifier().isRunning, isFalse);
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pump();
+    expect(RestTimerNotifier().isRunning, isTrue);
     await teardown(tester);
   });
 

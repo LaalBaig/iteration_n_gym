@@ -28,7 +28,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 ## Architecture in one breath
 
 - `lib/state/workout_manager.dart` — singleton `ChangeNotifier`, the brain of an active workout (start / log / minimize / finish → batch-writes to DB). Most workout-logic changes go here.
-- `lib/database/database.dart` — Drift schema (currently **v14**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
+- `lib/database/database.dart` — Drift schema (currently **v15**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
 - `lib/navigation/app_router.dart` — every route. New screen = file in `lib/screens/` + route here.
 - Screens read the DB directly via `StreamBuilder`/`FutureBuilder`; live session data comes from `WorkoutManager`.
 - User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and the name via `DisplayName.set()`, then listen to `.kg` / `.value`. Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
@@ -39,6 +39,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - **Sizing:** use `ResponsiveHelper` (`.w()`, `.h()`, `.sp()`) — design base is 390×844. It's safe to call without `init()` (returns identity), so widget tests can pump leaf widgets directly. But that means tests lay out at 390×844 even when the view is SE-sized; overflow tests must also set `ResponsiveHelper.screenWidth/Height` to 320×568 (see `stats_tab_test.dart`), since `h()` shrinks faster than `sp()` there.
 - **Volume:** always compute via `calcSetVolume()` in `lib/utils/volume_utils.dart` — bodyweight exercises add the user's bodyweight. Raw `reps * weight` is a known past bug. For saved workouts pass the workout's own `Workouts.bodyweightKg` (v14), never the current `Bodyweight.kg`; set that column when inserting a workout.
 - **PRs:** only `PrTracker` / `prLogIds` in `lib/utils/pr_utils.dart` decide what a record is: no earlier set had the same or more weight for the same or more reps (reps for bodyweight, time for timed). User decision, session 22; don't re-derive it in a widget.
+- **Muscles:** names come only from `allMuscles` (`lib/constants/muscles.dart`). Stats count a set as 1 for the main (first) muscle and 0.5 for each other one via `muscleSets()`; user decision, session 23.
 - **Weights** can be fractional: read `weight` from a set map with `setWeight()`, show it with `formatWeight()` (`lib/utils/weight_utils.dart`). Never `as int` / `toInt()`.
 - **Exercise variants:** weighted / bodyweight / timed (`LogSetCardVariant`). Features touching sets usually need a branch for each — check all three.
 - **Set data maps** are `Map<String, dynamic>` (they carry notes), not `Map<String, int>`.
@@ -70,6 +71,9 @@ Traps:
 - Timed set maps: `time` = seconds done, `targetTime` = seconds to stop at (never counts as done), `runningSinceMs` = running. `WorkoutManager` owns the stopping (`_armSetAlarm` / `_onSetAlarm`); `LogSetCard` only displays it, because cards scrolled off screen are disposed.
 - `SystemSound.play(SystemSoundType.alert)` is silent on iOS and Android. For an audible alert use a notification with `presentSound: true` (`NotificationService.playSetComplete` / `playRestComplete`). This works in the foreground only because `AppDelegate.swift` sets `UNUserNotificationCenter.current().delegate`; without it iOS drops the sound.
 - A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16). Exception: values a routine filled in (`isPrefilled: 1` in the set map) are a greyed-out suggestion and count only once ticked or edited (user decision, session 22).
+- `Exercises.category` is not just a label: `Cardio` makes an exercise timed (`variantFor`). When muscles change, pick the category with `categoryForType()`.
+- A custom exercise's type can change, so never read a saved set with the exercise's own type: use `loggedVariant(log, currentVariant)`. Sets from before the change carry `ExerciseLogs.loggedAs`; keep it when rewriting logs.
+- Renaming an exercise must update `ExerciseLogs`, `RoutineExercises` and the active workout: use `updateCustomExercise()` plus `WorkoutManager.renameExercise()`.
 - Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
 - Widget tests that touch the DB: use `AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true))` and do DB work inside `tester.runAsync`, or `db.close()` hangs the test forever.
 - Migration steps must be safe to re-run. drift_sqflite runs `onUpgrade` without a transaction and writes `user_version` only after the whole open succeeds, so an interrupted first launch leaves new columns in place under the old version. A bare `addColumn` then throws on every launch and the DB never opens. Guard with `_hasColumn()`, and keep backfills from overwriting data (see the v13 step).

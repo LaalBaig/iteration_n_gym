@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/constants/spacing.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/insight_card.dart';
 
-/// The top 5 most-trained categories in the selected period, each with its
+/// The top 5 most-trained muscles in the selected period, each with its
 /// share of all sets logged in that period.
 class MuscleGroupFocusCard extends StatelessWidget {
-  /// Sets per category, most-trained first (see `setsByCategory`).
-  final List<MapEntry<String, int>> categories;
+  /// Sets per muscle, most-trained first (see `setsByMuscle`).
+  final List<MapEntry<String, double>> muscles;
   final String periodLabel;
 
-  const MuscleGroupFocusCard({super.key, required this.categories, required this.periodLabel});
+  const MuscleGroupFocusCard({super.key, required this.muscles, required this.periodLabel});
 
   @override
   Widget build(BuildContext context) {
@@ -18,15 +19,15 @@ class MuscleGroupFocusCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final brandPurple = colorScheme.primary;
 
-    final top5 = categories.take(5).toList();
+    final top5 = muscles.take(5).toList();
     // Share of all sets in the period, not just of the top 5.
-    final totalSets = categories.fold<int>(0, (s, e) => s + e.value);
+    final totalSets = muscles.fold<double>(0, (s, e) => s + e.value);
 
     return InsightCard(
       title: 'Muscle Group Focus',
       icon: Icons.accessibility_new_rounded,
       subtitle: 'Share of sets · $periodLabel',
-      child: categories.isEmpty
+      child: muscles.isEmpty
           ? const StatsEmptyState(message: 'Nothing logged in this period')
           : Column(
               children: [
@@ -39,10 +40,10 @@ class MuscleGroupFocusCard extends StatelessWidget {
                     accentColor: brandPurple,
                   );
                 }),
-                if (categories.length > 5) ...[
+                if (muscles.length > 5) ...[
                   SizedBox(height: AppSpacing.sm),
                   Text(
-                    '+ ${categories.length - 5} more categories',
+                    '+ ${muscles.length - 5} more muscles',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -58,7 +59,7 @@ class MuscleGroupFocusCard extends StatelessWidget {
 
 class _MuscleGroupRow extends StatelessWidget {
   final String muscle;
-  final int sets;
+  final double sets;
   final double percentage;
   final Color accentColor;
 
@@ -116,7 +117,7 @@ class _MuscleGroupRow extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          sets == 1 ? '1 set' : '$sets sets',
+                          formatSets(sets),
                           style: TextStyle(
                             fontSize: ResponsiveHelper.sp(12),
                             color: colorScheme.onSurfaceVariant,

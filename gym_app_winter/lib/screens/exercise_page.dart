@@ -5,6 +5,7 @@ import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/pr_utils.dart';
+import 'package:gym_app_winter/models/catalog_exercise.dart';
 import 'package:gym_app_winter/widgets/exercise_note_tile.dart';
 import 'package:gym_app_winter/widgets/history_tile.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
@@ -15,6 +16,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/widgets/rest_timer_button.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
 
 class ExercisePage extends StatefulWidget {
   const ExercisePage({super.key, required this.exerciseName});
@@ -27,20 +29,42 @@ class ExercisePage extends StatefulWidget {
 class _ExercisePageState extends State<ExercisePage> {
   Exercise? _exercise;
 
+  /// The route's name, until the exercise is renamed from this page.
+  late String _name = widget.exerciseName;
+
+  /// Bumped to start the set card afresh after a change of type.
+  int _cardVersion = 0;
+
   @override
   void initState() {
     super.initState();
     _loadExercise();
   }
 
-  void _loadExercise() async {
+  Future<void> _loadExercise() async {
     final db = DatabaseService().db;
-    final list = await (db.select(db.exercises)..where((t) => t.name.equals(widget.exerciseName))).get();
+    final list = await (db.select(db.exercises)..where((t) => t.name.equals(_name))).get();
     if (list.isNotEmpty && mounted) {
       setState(() {
         _exercise = list.firstWhere((e) => !e.isDeleted, orElse: () => list.first);
       });
     }
+  }
+
+  Future<void> _editExercise() async {
+    FocusScope.of(context).unfocus();
+    final saved = await context.push<CatalogExercise>('/custom', extra: _exercise);
+    if (saved == null || !mounted) return;
+    LogSetCardVariant variant(String category, String? tracking, String? type) =>
+        variantFor(category: category, trackingType: tracking, exerciseType: type);
+    final old = _exercise!;
+    final typeChanged = variant(old.category, old.trackingType, old.exerciseType) !=
+        variant(saved.category, saved.trackingType, saved.exerciseType);
+    // Half-entered sets on this page would be read as the new type.
+    if (typeChanged) WorkoutManager().removeExercise(saved.name);
+    setState(() => _name = saved.name);
+    await _loadExercise();
+    if (typeChanged && mounted) setState(() => _cardVersion++);
   }
 
   void onChanged(String e) {
@@ -74,7 +98,7 @@ class _ExercisePageState extends State<ExercisePage> {
         child: SafeArea(
           minimum: EdgeInsets.fromLTRB(24, 24, 24, 0),
           child: StreamBuilder<List<ExerciseLogWithWorkout>>(
-            stream: DatabaseService().db.watchLogsWithWorkoutForExercise(widget.exerciseName),
+            stream: DatabaseService().db.watchLogsWithWorkoutForExercise(_name),
             builder: (context, snapshot) {
               final logs = snapshot.data ?? [];
               
@@ -100,7 +124,7 @@ class _ExercisePageState extends State<ExercisePage> {
                     'time': e.log.time ?? e.log.weight.toInt(),
                     'isPR': prIds.contains(e.log.id) ? 1 : 0,
                   }).toList(),
-                  variant: variant,
+                  variant: loggedVariant(set1.log, variant),
                   workoutId: entry.key,
                   date: workout.startTime,
                   bodyweightKg: workout.bodyweightKg,
@@ -127,8 +151,8 @@ class _ExercisePageState extends State<ExercisePage> {
                           padding: EdgeInsets.fromLTRB(12, 6, 0, 6),
                           child: Builder(
                             builder: (context) {
-                              final titleLen = widget.exerciseName.length;
-                              final hasLongWord = widget.exerciseName.split(' ').any((word) => word.length > 13);
+                              final titleLen = _name.length;
+                              final hasLongWord = _name.split(' ').any((word) => word.length > 13);
                               
                               double fontSize = 24;
                               if (titleLen > 24) {
@@ -140,25 +164,30 @@ class _ExercisePageState extends State<ExercisePage> {
                               }
 
                               return Text(
-                                widget.exerciseName,
+                                _name,
                                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                                   fontSize: fontSize,
                                   color: Theme.of(context).colorScheme.onSurface,
                                   fontWeight: FontWeight.bold,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               );
                             },
                           ),
                         ),
                       ),
+                      if (_exercise != null && isCustomExerciseId(_exercise!.id))
+                        IconButton(
+                          tooltip: "Edit exercise",
+                          icon: Icon(Icons.edit_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                          onPressed: _editExercise,
+                        ),
                       const RestTimerButton(),
                     ],
                   ),
                   SizedBox(height: ResponsiveHelper.h(24)),
                   LogSetCard(
-                    exerciseName: widget.exerciseName,
+                    key: ValueKey(_cardVersion),
+                    exerciseName: _name,
                     variant: variant,
                     onFinish: (setData) async {
                       // Create a new workout for this log (standalone log)
@@ -179,7 +208,7 @@ class _ExercisePageState extends State<ExercisePage> {
                           ExerciseLogsCompanion.insert(
                             workoutId: workoutId,
                             exerciseId: Value(_exercise?.id),
-                            exerciseName: widget.exerciseName,
+                            exerciseName: _name,
                             setNumber: i + 1,
                             weight: setWeight(setData[i]),
                             reps: (setData[i]['reps'] as int?) ?? 0,
@@ -188,28 +217,14 @@ class _ExercisePageState extends State<ExercisePage> {
                         );
                       }
                       
-                      // Update exercise's lastLog
-                      final exercises = await DatabaseService().db.getAllExercises();
-                      final exercise = exercises.firstWhere(
-                        (e) => e.name == widget.exerciseName,
-                        orElse: () => exercises.first,
-                      );
-                      await DatabaseService().db.addExercise(
-                        ExercisesCompanion(
-                          id: Value(exercise.id),
-                          name: Value(exercise.name),
-                          category: Value(exercise.category),
-                          lastLog: Value(AppDatabase.formatLastLog(DateTime.now())),
-                          exerciseType: Value(exercise.exerciseType),
-                          trackingType: Value(exercise.trackingType),
-                        ),
-                      );
+                      await DatabaseService().db.refreshLastLogs();
                     },
                     onAddSet: () {},
                   ),
                   SizedBox(height: ResponsiveHelper.h(24)),
                   ProgressChart(
-                    history: history,
+                    // One chart, one unit: sets of the current type only.
+                    history: history.where((t) => t.variant == variant).toList(),
                     variant: variant,
                     initialMetric: variant == LogSetCardVariant.timed
                         ? 'Time'
@@ -233,7 +248,7 @@ class _ExercisePageState extends State<ExercisePage> {
                           BouncingButton(
                             onTap: () {
                               context.push(
-                                '/see_all_history/${Uri.encodeComponent(widget.exerciseName)}', 
+                                '/see_all_history/${Uri.encodeComponent(_name)}',
                                 extra: history
                               );
                             },
@@ -298,7 +313,7 @@ class _ExercisePageState extends State<ExercisePage> {
             ),
             if (notes.length > 3)
               BouncingButton(
-                onTap: () => context.push('/exercise_notes/${Uri.encodeComponent(widget.exerciseName)}'),
+                onTap: () => context.push('/exercise_notes/${Uri.encodeComponent(_name)}'),
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(12, 6, 0, 0),
                   child: Text(

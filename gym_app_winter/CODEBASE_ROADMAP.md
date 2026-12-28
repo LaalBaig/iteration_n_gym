@@ -85,7 +85,7 @@ Top-level UI pages, one per route. Full list:
 - **`exercise_page.dart`**: Detail view for a specific exercise (charts, PRs, history).
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
 - **`create_routine_screen.dart`**: UI to build and save a new routine.
-- **`custom_exercise_screen.dart`**: UI to create a new custom exercise.
+- **`custom_exercise_screen.dart`**: Create a custom exercise, or edit one (route `extra`: the `Exercise` row; name, muscles and type; a type change warns first).
 - **`recently_deleted_screen.dart`**: Recover soft-deleted workouts or exercises.
 - **`export_history_screen.dart`**: Choose scope (all / one exercise) and format (CSV / JSON), then share.
 
@@ -104,7 +104,7 @@ Reusable UI components. Organized by concern:
 - `personal_records_card.dart`: Displays personal records per exercise.
 - `top_exercises_card.dart`: Shows most-performed exercises by volume.
 - `muscle_group_focus_card.dart`: Breakdown of training focus by muscle group.
-- `muscle_volume_heatmap.dart`: Heatmap of **sets** per category per time column (sets keep one unit across lifting and cardio).
+- `muscle_volume_heatmap.dart`: Heatmap of **sets** per muscle per time column, 1 for the main muscle and 0.5 for the others (sets keep one unit across lifting and cardio).
 - `volume_trend_card.dart`: kg lifted per column of the selected period.
 - `progress_chart.dart`: Line/bar chart for tracking progress over time.
 
@@ -127,6 +127,7 @@ Reusable UI components. Organized by concern:
 Manages visual identity.
 - **`theme/app_theme.dart`**: Responsive typography using DM Sans via `google_fonts`. Defines `getResponsiveTextTheme()`.
 - **`palette/color_scheme.dart`**: Defines standard hex codes and color palettes.
+- **`constants/muscles.dart`**: `allMuscles`, the one list of muscles (picker, catalog test, heatmap order).
 - **`constants/spacing.dart`**: Constants for padding and margins for consistent UI density.
 
 ### 10. `utils/`

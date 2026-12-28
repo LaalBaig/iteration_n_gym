@@ -119,7 +119,7 @@ void main() {
           notes: Value(notes),
         );
 
-    test('watchWorkoutsWithLogs: newest first, sets in logged order, standalone excluded', () async {
+    test('watchWorkoutsWithLogs: newest first, sets in logged order, standalone included', () async {
       await addWorkout('old', DateTime(2026, 1, 1));
       await addWorkout('new', DateTime(2026, 2, 1));
       await addWorkout('solo', DateTime(2026, 3, 1), standalone: true);
@@ -130,9 +130,9 @@ void main() {
       await db.insertExerciseLog(set('old', 'Row', 1));
 
       final items = await db.watchWorkoutsWithLogs().first;
-      expect(items.map((i) => i.workout.id), ['new', 'old', 'empty']);
-      expect(items.first.exerciseNames, ['Squat', 'Bench']);
-      expect(items.first.logsByExercise['Squat'], hasLength(2));
+      expect(items.map((i) => i.workout.id), ['solo', 'new', 'old', 'empty']);
+      expect(items[1].exerciseNames, ['Squat', 'Bench']);
+      expect(items[1].logsByExercise['Squat'], hasLength(2));
       expect(items.last.logs, isEmpty);
     });
 
