@@ -136,6 +136,7 @@ Manages visual identity.
 
 ### 11. `services/`
 - **`notification_service.dart`**: Singleton wrapping `flutter_local_notifications`; fires the rest-timer-complete notification. Initialized in `main()`.
+- **`live_workout.dart`**: The live workout notification: builds its content from `WorkoutManager` and `RestTimerNotifier`, and passes button presses back. Drawn by `ios/LiveWorkout/` (widget extension) + `ios/Runner/LiveWorkoutController.swift`, and `LiveWorkoutService.kt` on Android. Attached by the splash screen after a draft is restored.
 - **`export_service.dart`**: Builds CSV/JSON from workout history and hands it to the native share sheet.
 
 ### 12. `test/`

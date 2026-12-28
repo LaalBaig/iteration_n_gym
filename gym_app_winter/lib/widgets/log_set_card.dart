@@ -78,7 +78,15 @@ class _SetData {
   /// Values copied in from a routine and not yet touched: shown greyed out,
   /// and not saved unless the set is ticked. Any edit clears it.
   bool isPrefilled = false;
-  bool get isSuggestion => isPrefilled && !isCompleted;
+  bool get isSuggestion => (isPrefilled || isSkipped) && !isCompleted;
+
+  /// Skipped from the live notification. Ticking or editing undoes it.
+  bool isSkipped = false;
+
+  void markTouched() {
+    isPrefilled = false;
+    isSkipped = false;
+  }
 
   final TextEditingController weightTextController;
   final TextEditingController repsTextController;
@@ -213,6 +221,7 @@ class _LogSetCardState extends State<LogSetCard> {
     _loadPreviousLogs();
     if (widget.onChanged == null) {
       WorkoutManager().setTimersStopped.addListener(_onSetTimersStopped);
+      WorkoutManager().setsChangedOutside.addListener(_onSetsChangedOutside);
     }
 
     if (widget.onChanged == null) {
@@ -249,6 +258,7 @@ class _LogSetCardState extends State<LogSetCard> {
           final setData = _createSetData(weight: w, reps: r);
           setData.isCompleted = completed;
           setData.isPrefilled = (setMap['isPrefilled'] as int?) == 1;
+          setData.isSkipped = (setMap['isSkipped'] as int?) == 1;
           if (widget.variant == LogSetCardVariant.timed) {
             int w = (setMap['time'] as int?) ?? setWeight(setMap).toInt();
             setData.durationMs = w * 1000;
@@ -317,9 +327,39 @@ class _LogSetCardState extends State<LogSetCard> {
     });
   }
 
+  /// A set was ticked, skipped, started or stopped from the notification.
+  void _onSetsChangedOutside() {
+    final stored = WorkoutManager().getLogsForExercise(widget.exerciseName);
+    if (!mounted || stored == null) return;
+    setState(() {
+      for (var i = 0; i < _sets.length && i < stored.length; i++) {
+        final set = _sets[i];
+        final map = stored[i];
+        set.isCompleted = map['isCompleted'] == 1;
+        set.isPrefilled = map['isPrefilled'] == 1;
+        set.isSkipped = map['isSkipped'] == 1;
+        if (widget.variant != LogSetCardVariant.timed) continue;
+        final since = map['runningSinceMs'] as int?;
+        if (since != null && set.isRunning) continue;
+        set.stopTimer();
+        final ms = since == null
+            ? ((map['time'] as int?) ?? 0) * 1000
+            : DateTime.now().millisecondsSinceEpoch - since;
+        set.durationMs = ms;
+        set.timeBeforeStartMs = ms;
+        if (since != null) {
+          set.startTimer(() {
+            if (mounted) setState(() {});
+          });
+        }
+      }
+    });
+  }
+
   @override
   void dispose() {
     WorkoutManager().setTimersStopped.removeListener(_onSetTimersStopped);
+    WorkoutManager().setsChangedOutside.removeListener(_onSetsChangedOutside);
     for (var set in _sets) {
       set.dispose();
     }
@@ -460,7 +500,7 @@ class _LogSetCardState extends State<LogSetCard> {
         setData.isCompleted = setData.durationMs >= 1000;
         if (setData.isCompleted && _isLiveWorkout) _onSetCompleted();
       } else {
-        setData.isPrefilled = false;
+        setData.markTouched();
         setData.startTimer(() {
           if (mounted) setState(() {});
         });
@@ -501,6 +541,7 @@ class _LogSetCardState extends State<LogSetCard> {
     setData.repsFocusNode.unfocus();
     setState(() {
       setData.isCompleted = true;
+      setData.isSkipped = false;
       _notifyChanges();
     });
     _onSetCompleted();
@@ -734,7 +775,7 @@ class _LogSetCardState extends State<LogSetCard> {
     // The set may have been removed, or the card scrolled away, meanwhile.
     if (result == null || !mounted || !_sets.contains(setData)) return;
     setState(() {
-      setData.isPrefilled = false;
+      setData.markTouched();
       if (result.isTarget) {
         setData.targetMs = result.ms;
       } else {
@@ -756,6 +797,7 @@ class _LogSetCardState extends State<LogSetCard> {
           'time': s.durationMs ~/ 1000,
           'isCompleted': s.isCompleted ? 1 : 0,
           if (s.isPrefilled) 'isPrefilled': 1,
+          if (s.isSkipped) 'isSkipped': 1,
           if (s.targetMs > 0) 'targetTime': s.targetMs ~/ 1000,
           // Epoch ms the stopwatch would have started from zero. Lets a
           // running timer keep going when this card is rebuilt (minimize /
@@ -770,6 +812,7 @@ class _LogSetCardState extends State<LogSetCard> {
           'reps': s.reps,
           'isCompleted': s.isCompleted ? 1 : 0,
           if (s.isPrefilled) 'isPrefilled': 1,
+          if (s.isSkipped) 'isSkipped': 1,
         };
       } else {
         return <String, dynamic>{
@@ -777,6 +820,7 @@ class _LogSetCardState extends State<LogSetCard> {
           'reps': s.reps,
           'isCompleted': s.isCompleted ? 1 : 0,
           if (s.isPrefilled) 'isPrefilled': 1,
+          if (s.isSkipped) 'isSkipped': 1,
         };
       }
     }).toList();
@@ -792,7 +836,7 @@ class _LogSetCardState extends State<LogSetCard> {
       final log = _previousLogs[index];
       final setData = _sets[index];
       setState(() {
-        setData.isPrefilled = false;
+        setData.markTouched();
         if (widget.variant == LogSetCardVariant.timed) {
           final seconds = log.time ?? log.weight.toInt();
           if (widget.showCheckmark) {
@@ -1452,6 +1496,11 @@ class _LogSetCardState extends State<LogSetCard> {
               color: colorScheme.onSurface,
             ),
           ),
+          if (setData.isSkipped)
+            Text(
+              "Skipped",
+              style: TextStyle(fontSize: ResponsiveHelper.sp(9), color: colorScheme.onSurfaceVariant),
+            ),
           if (_prRows().contains(index))
             Container(
               margin: EdgeInsets.only(top: 2),
@@ -1617,7 +1666,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [weightInputFormatter],
             onChanged: (val) {
               setState(() {
-                setData.isPrefilled = false;
+                setData.markTouched();
                 setData.weight = parseWeight(val);
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1664,7 +1713,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
-                setData.isPrefilled = false;
+                setData.markTouched();
                 setData.reps = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1754,7 +1803,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
-                setData.isPrefilled = false;
+                setData.markTouched();
                 setData.reps = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;

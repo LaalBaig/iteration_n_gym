@@ -1,0 +1,2 @@
+// Version numbers must match the app's, or App Store Connect rejects the build.
+#include? "../Flutter/Generated.xcconfig"

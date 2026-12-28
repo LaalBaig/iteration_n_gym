@@ -32,6 +32,7 @@ class RestTimerNotifier extends ChangeNotifier {
     return ms <= 0 ? 0 : (ms / 1000).ceil();
   }
   bool get isRunning => _isRunning;
+  DateTime? get endAt => _isRunning ? _endAt : null;
 
   void start({int seconds = defaultSeconds}) {
     _totalTime = seconds;
