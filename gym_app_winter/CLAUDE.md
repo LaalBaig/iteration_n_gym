@@ -14,7 +14,7 @@ The code is the source of truth. If a doc disagrees with the code, trust the cod
 
 ```sh
 flutter pub get
-flutter analyze                    # baseline is 9 infos/warnings, 0 errors — don't add new ones
+flutter analyze                    # baseline is 7 infos, 0 errors — don't add new ones
 flutter test                       # test/ — WorkoutManager, HistoryTile, widget smoke test
 dart run build_runner build --delete-conflicting-outputs   # after ANY change to lib/database/database.dart
 ```
@@ -51,7 +51,7 @@ Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstrack
 
 1. Merge the release branch into `main` (`--no-ff`) and build from `main`.
 2. Bump `version:` in `pubspec.yaml` — the only place; iOS (`FLUTTER_BUILD_NAME/NUMBER`) and Android (`flutter.versionCode`) both read it. The build number must exceed **every** build ever uploaded to either store (Play counts uploads that never went live — check App bundle explorer).
-3. `flutter analyze` (baseline 9 infos, 0 errors) and `flutter test`.
+3. `flutter analyze` (baseline 7 infos, 0 errors) and `flutter test`.
 4. `flutter clean && flutter pub get` (always, if native plugins changed since the last release), then `flutter build ipa --release` and `flutter build appbundle --release`.
 5. iOS: Xcode → Window → Organizer → `build/ios/archive/Runner.xcarchive` → Distribute → App Store Connect. Then TestFlight → + Version → attach build → Submit for Review.
 6. Android: upload `build/app/outputs/bundle/release/app-release.aab` to Internal testing, then promote to Production as a staged rollout.
