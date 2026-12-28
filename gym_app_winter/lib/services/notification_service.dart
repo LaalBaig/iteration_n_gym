@@ -75,4 +75,60 @@ class NotificationService {
   }
 
   Future<void> cancelRestComplete() => _plugin.cancel(id: _restCompleteId);
+
+  static const _setCompleteId = 1;
+  static const _setAndroidDetails = AndroidNotificationDetails(
+    'set_timer',
+    'Set Timer',
+    channelDescription: 'Notifies when a timed set reaches its target',
+    importance: Importance.high,
+    priority: Priority.high,
+    playSound: true,
+  );
+
+  /// Schedules the "target reached" alert for a timed set, for when the app is
+  /// suspended. Silent in the foreground (see [scheduleRestComplete] for the
+  /// flags); there [playSetComplete] makes the sound.
+  Future<void> scheduleSetComplete(DateTime at) => _plugin.zonedSchedule(
+        id: _setCompleteId,
+        scheduledDate: tz.TZDateTime.from(at, tz.UTC),
+        title: 'Set complete',
+        body: 'You reached your target time.',
+        notificationDetails: const NotificationDetails(
+          android: _setAndroidDetails,
+          iOS: DarwinNotificationDetails(
+            presentAlert: false,
+            presentBanner: false,
+            presentList: false,
+            presentBadge: false,
+            presentSound: false,
+            sound: '',
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+
+  /// Sounds the alert now, replacing the scheduled one. It goes through a
+  /// notification because Flutter's `SystemSoundType.alert` is ignored on iOS
+  /// and Android. On iOS only the sound is presented, no banner.
+  Future<void> playSetComplete() async {
+    await cancelSetComplete();
+    await _plugin.show(
+      id: _setCompleteId,
+      title: 'Set complete',
+      body: 'You reached your target time.',
+      notificationDetails: const NotificationDetails(
+        android: _setAndroidDetails,
+        iOS: DarwinNotificationDetails(
+          presentAlert: false,
+          presentBanner: false,
+          presentList: false,
+          presentBadge: false,
+          presentSound: true,
+        ),
+      ),
+    );
+  }
+
+  Future<void> cancelSetComplete() => _plugin.cancel(id: _setCompleteId);
 }

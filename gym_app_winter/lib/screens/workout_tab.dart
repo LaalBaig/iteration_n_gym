@@ -12,6 +12,8 @@ import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
 import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 // Workouts Tab Content
 class WorkoutsTab extends StatefulWidget {
@@ -185,7 +187,25 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
       if (re.sets != null && re.sets!.isNotEmpty) {
         try {
           final List<dynamic> parsedSets = jsonDecode(re.sets!);
+          final isTimed = variantFor(
+                trackingType: re.trackingType,
+                exerciseType: re.exerciseType,
+                category: re.category,
+              ) ==
+              LogSetCardVariant.timed;
           final List<Map<String, dynamic>> mappedSets = parsedSets.map<Map<String, dynamic>>((s) {
+            if (isTimed) {
+              // The routine's time is what to aim for, not time already done.
+              // Older routines kept the seconds in `weight`.
+              final target = ((s['time'] ?? s['weight'] ?? 0) as num).toInt();
+              return {
+                'weight': 0,
+                'reps': 0,
+                'time': 0,
+                'isCompleted': 0,
+                if (target > 0) 'targetTime': target,
+              };
+            }
             return {
               'weight': (s['weight'] as num).toInt(),
               'reps': (s['reps'] as num).toInt(),

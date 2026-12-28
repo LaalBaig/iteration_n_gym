@@ -272,6 +272,62 @@ void main() {
       expect(manager.completedSetsCount, 1);
     });
 
+    group('target time', () {
+      Map<String, dynamic> running({required int startedAgoMs, int? target}) => {
+            'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0,
+            'targetTime': ?target,
+            'runningSinceMs': DateTime.now().millisecondsSinceEpoch - startedAgoMs,
+          };
+      Map<String, dynamic> plank() => manager.getLogsForExercise('Plank')!.first;
+
+      setUp(() => manager.addExercise(Exercise(
+            id: 'ex_plank', name: 'Plank', lastLog: '', category: 'Core', trackingType: 'Time Based',
+          )));
+
+      test('a set runs for the real time, then stops at its target and starts the rest', () async {
+        manager.addLogsForExercise('Plank', [running(startedAgoMs: 58500, target: 60)]);
+        await Future.delayed(const Duration(milliseconds: 700));
+        expect(plank()['runningSinceMs'], isNotNull); // 59.2 s: not yet
+        expect(manager.completedSetsCount, 0);
+
+        await Future.delayed(const Duration(milliseconds: 1100));
+        expect(plank()['time'], 60);
+        expect(plank()['isCompleted'], 1);
+        expect(plank().containsKey('runningSinceMs'), isFalse);
+        expect(manager.completedSetsCount, 1);
+        expect(RestTimerNotifier().isRunning, isTrue);
+      });
+
+      test('found late (screen was off): time is the target, rest counts from then', () async {
+        manager.addLogsForExercise('Plank', [running(startedAgoMs: 90000, target: 60)]);
+        await Future.delayed(const Duration(milliseconds: 50));
+        expect(plank()['time'], 60);
+        expect(RestTimerNotifier().remainingTime, inInclusiveRange(58, 60));
+      });
+
+      test('found after the rest would be over: no rest timer', () async {
+        manager.addLogsForExercise('Plank', [running(startedAgoMs: 600000, target: 60)]);
+        await Future.delayed(const Duration(milliseconds: 50));
+        expect(plank()['time'], 60);
+        expect(RestTimerNotifier().isRunning, isFalse);
+      });
+
+      test('without a target it keeps counting', () async {
+        manager.addLogsForExercise('Plank', [running(startedAgoMs: 90000)]);
+        await Future.delayed(const Duration(milliseconds: 50));
+        expect(plank()['runningSinceMs'], isNotNull);
+        manager.stopSetTimers();
+        expect(plank()['time'], 90);
+      });
+
+      test('a target alone is not a logged set', () {
+        manager.addLogsForExercise('Plank', [
+          {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0, 'targetTime': 60},
+        ]);
+        expect(manager.completedSetsCount, 0);
+      });
+    });
+
     test('ending a workout cancels the rest timer', () async {
       RestTimerNotifier().start();
       await manager.discardWorkout();

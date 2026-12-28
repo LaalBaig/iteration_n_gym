@@ -11,11 +11,11 @@ class RestTimerNotifier extends ChangeNotifier {
   factory RestTimerNotifier() => _instance;
   RestTimerNotifier._internal();
 
-  static const int _defaultDuration = 90;
+  static const int defaultSeconds = 90;
   static const _endAtPrefKey = 'restTimerEndAtMs';
   static const _totalPrefKey = 'restTimerTotalSeconds';
 
-  int _totalTime = _defaultDuration;
+  int _totalTime = defaultSeconds;
   bool _isRunning = false;
   Timer? _timer;
 
@@ -32,7 +32,7 @@ class RestTimerNotifier extends ChangeNotifier {
   }
   bool get isRunning => _isRunning;
 
-  void start({int seconds = _defaultDuration}) {
+  void start({int seconds = defaultSeconds}) {
     _totalTime = seconds;
     _setDeadline(DateTime.now().add(Duration(seconds: _totalTime)));
     _isRunning = true;
@@ -52,7 +52,7 @@ class RestTimerNotifier extends ChangeNotifier {
       return;
     }
     _endAt = endAt;
-    _totalTime = prefs.getInt(_totalPrefKey) ?? _defaultDuration;
+    _totalTime = prefs.getInt(_totalPrefKey) ?? defaultSeconds;
     _isRunning = true;
     _startTicking();
     notifyListeners();
@@ -159,7 +159,7 @@ class RestTimerNotifier extends ChangeNotifier {
 
   void cancel() {
     _timer?.cancel();
-    _totalTime = _defaultDuration;
+    _totalTime = defaultSeconds;
     _endAt = null;
     _isRunning = false;
     _clearPersisted();

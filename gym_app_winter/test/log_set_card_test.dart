@@ -59,6 +59,13 @@ void main() {
 
   Future<void> teardown(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
+    // A draft save may have started on the fake clock (pumping past its 300 ms
+    // debounce). Its file I/O needs real time, its callbacks need pumps; drain
+    // both, or load() below waits on it forever.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
     await tester.runAsync(() async {
       await manager.discardWorkout();
       await WorkoutDraftStore().load(); // drains the store's write queue
@@ -99,6 +106,81 @@ void main() {
     expect(manager.completedSetsCount, 1);
     expect(manager.getLogsForExercise('Bench Press')!.single['weight'], 65);
     await teardown(tester);
+  });
+
+  group('target time', () {
+    Future<void> pumpPlank(WidgetTester tester, {Map<String, dynamic> extra = const {}}) => pumpCard(
+          tester,
+          'Plank',
+          LogSetCardVariant.timed,
+          [
+            {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0, ...extra},
+          ],
+          trackingType: 'Time Based',
+        );
+    Map<String, dynamic> stored() => manager.getLogsForExercise('Plank')!.first;
+
+    Future<void> enterOneMinute(WidgetTester tester, String button) async {
+      await tester.tap(find.text('—'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_up).first); // minutes
+      await tester.pump();
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an entered time is a target, not time already done', (tester) async {
+      await pumpPlank(tester);
+      await enterOneMinute(tester, 'Set target');
+
+      expect(find.text('01:00'), findsOneWidget);
+      expect(find.text('PR'), findsNothing);
+      expect(stored()['targetTime'], 60);
+      expect(stored()['time'], 0);
+      expect(manager.completedSetsCount, 0);
+
+      await tester.tap(find.byIcon(Icons.play_arrow));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byIcon(Icons.stop), findsOneWidget);
+      expect(stored()['runningSinceMs'], isNotNull);
+      await teardown(tester);
+    });
+
+    testWidgets('"Log as done" records the time without the timer', (tester) async {
+      await pumpPlank(tester);
+      await enterOneMinute(tester, 'Log as done');
+      expect(stored()['time'], 60);
+      expect(manager.completedSetsCount, 1);
+      await teardown(tester);
+    });
+
+    testWidgets('no PR badge while running; it shows when the target is reached', (tester) async {
+      await pumpPlank(tester, extra: {
+        'targetTime': 60,
+        'runningSinceMs': DateTime.now().millisecondsSinceEpoch - 58000,
+      });
+      expect(find.byIcon(Icons.stop), findsOneWidget);
+      expect(find.text('PR'), findsNothing);
+
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 2300)));
+      await tester.pump(const Duration(seconds: 3)); // fires timers on the fake clock too
+      await tester.pump();
+
+      expect(find.byIcon(Icons.stop), findsNothing);
+      expect(find.textContaining('01:00.00'), findsOneWidget);
+      expect(find.text('PR'), findsOneWidget);
+      expect(stored()['time'], 60);
+      await teardown(tester);
+    });
+
+    testWidgets('Add set keeps the target', (tester) async {
+      await pumpPlank(tester, extra: {'targetTime': 45});
+      await tester.tap(find.text('Add set'));
+      await tester.pumpAndSettle();
+      expect(find.text('00:45'), findsNWidgets(2));
+      expect(manager.getLogsForExercise('Plank')!.last['targetTime'], 45);
+      await teardown(tester);
+    });
   });
 
   testWidgets('stopSetTimers also stops the timer on the visible card', (tester) async {

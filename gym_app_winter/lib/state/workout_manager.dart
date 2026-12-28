@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/datamodel/exercise.dart';
+import 'package:gym_app_winter/services/notification_service.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
@@ -221,6 +223,7 @@ class WorkoutManager extends ChangeNotifier {
   /// calls notifyListeners() directly since elapsed time derives from
   /// [_startTime] and needs no saving.
   void _changed() {
+    _armSetAlarm();
     _scheduleDraftSave();
     notifyListeners();
   }
@@ -255,6 +258,7 @@ class WorkoutManager extends ChangeNotifier {
     _draftSaveDebounce?.cancel();
     _draftSaveDebounce = null;
     WorkoutDraftStore().clear();
+    _armSetAlarm();
     // Also cancels the scheduled "Rest over" notification.
     if (RestTimerNotifier().isRunning) RestTimerNotifier().cancel();
     notifyListeners();
@@ -327,6 +331,7 @@ class WorkoutManager extends ChangeNotifier {
     _isActive = true;
     _isMinimized = true;
     _beginSessionTimers();
+    _armSetAlarm();
     notifyListeners();
     return true;
   }
@@ -383,28 +388,111 @@ class WorkoutManager extends ChangeNotifier {
     return _workoutLogs[exerciseName];
   }
 
-  /// Bumped after [stopSetTimers] stored the times, so cards on screen can
-  /// stop their own stopwatch. Cards scrolled off screen don't exist, which is
-  /// why the stopping itself happens here.
+  // Timed sets. A running set's map holds 'runningSinceMs' (epoch ms it would
+  // have started from zero) and optionally 'targetTime' (seconds). Stopping
+  // happens here, not in the card: cards scrolled off screen don't exist.
+
+  /// Bumped after running sets were stopped and their times stored, so cards
+  /// on screen can stop their own stopwatch display.
   final ValueNotifier<int> setTimersStopped = ValueNotifier<int>(0);
 
   /// Stops every running timed set and stores the time it reached. A running
   /// set is otherwise stored with the time it had when started (0 s), and
   /// would be dropped as empty on finish.
   void stopSetTimers() {
+    if (_stopRunningSets((_) => true).isEmpty) return;
+    setTimersStopped.value++;
+    _changed();
+  }
+
+  /// Stops the running sets [where] matches and stores the time each reached,
+  /// at most its target. Returns the names of their exercises.
+  List<String> _stopRunningSets(bool Function(Map<String, dynamic> set) where) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    var stopped = false;
+    final stopped = <String>[];
     for (final name in _workoutLogs.keys.toList()) {
       _workoutLogs[name] = _workoutLogs[name]!.map((set) {
         final since = set['runningSinceMs'] as int?;
-        if (since == null) return set;
-        stopped = true;
-        final seconds = (now - since) ~/ 1000;
+        if (since == null || !where(set)) return set;
+        stopped.add(name);
+        var seconds = (now - since) ~/ 1000;
+        final target = (set['targetTime'] as int?) ?? 0;
+        if (target > 0 && seconds > target) seconds = target;
         return {...set, 'time': seconds, 'isCompleted': seconds >= 1 ? 1 : 0}
           ..remove('runningSinceMs');
       }).toList();
     }
-    if (!stopped) return;
+    return stopped;
+  }
+
+  Timer? _setAlarm;
+  int? _setAlarmAtMs;
+
+  /// When a running set reaches its target, or null without a target.
+  static int? _setDeadlineMs(Map<String, dynamic> set) {
+    final since = set['runningSinceMs'] as int?;
+    final target = (set['targetTime'] as int?) ?? 0;
+    return since == null || target <= 0 ? null : since + target * 1000;
+  }
+
+  /// Points the alarm (and the OS notification that covers a suspended app)
+  /// at the next set to reach its target. Called on every change.
+  void _armSetAlarm() {
+    int? next;
+    for (final set in _workoutLogs.values.expand((sets) => sets)) {
+      final at = _setDeadlineMs(set);
+      if (at != null && (next == null || at < next)) next = at;
+    }
+    if (next == _setAlarmAtMs) return;
+    _setAlarmAtMs = next;
+    _setAlarm?.cancel();
+    _setAlarm = null;
+    if (next == null) {
+      NotificationService().cancelSetComplete().catchError((e) {
+        debugPrint('Cancelling set notification failed: $e');
+      });
+      return;
+    }
+    final at = DateTime.fromMillisecondsSinceEpoch(next);
+    final wait = at.difference(DateTime.now());
+    _setAlarm = Timer(wait.isNegative ? Duration.zero : wait, _onSetAlarm);
+    if (!wait.isNegative) {
+      NotificationService().scheduleSetComplete(at).catchError((e) {
+        debugPrint('Scheduling set notification failed: $e');
+      });
+    }
+  }
+
+  /// A running set reached its target: store exactly the target time, alert,
+  /// and in a live workout start the rest timer.
+  void _onSetAlarm() {
+    final deadline = _setAlarmAtMs;
+    _setAlarmAtMs = null;
+    if (deadline == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final finished = _stopRunningSets((set) => (_setDeadlineMs(set) ?? now + 1) <= now);
+    if (finished.isEmpty) {
+      _armSetAlarm(); // fired a moment early
+      return;
+    }
+
+    // iOS suspends timers with the screen off, so this can run late. The
+    // scheduled notification has alerted by then; don't do it again.
+    final lateMs = now - deadline;
+    final inBackground = defaultTargetPlatform == TargetPlatform.iOS &&
+        (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) != AppLifecycleState.resumed;
+    if (lateMs <= 2000 && !inBackground) {
+      HapticFeedback.vibrate();
+      NotificationService().playSetComplete().catchError((e) {
+        debugPrint('Set complete sound failed: $e');
+      });
+    }
+
+    // Rest began when the set ended, even if we only find out now.
+    if (_isActive && _activeExercises.any((e) => finished.contains(e.name))) {
+      final rest = RestTimerNotifier.defaultSeconds - lateMs ~/ 1000;
+      if (rest > 0) RestTimerNotifier().start(seconds: rest);
+    }
     setTimersStopped.value++;
     _changed();
   }
