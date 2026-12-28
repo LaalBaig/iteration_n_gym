@@ -702,20 +702,32 @@ class AppDatabase extends _$AppDatabase {
         id: routineId,
         title: title,
       ));
-
-      for (int i = 0; i < exercisesList.length; i++) {
-        final exercise = exercisesList[i];
-        await into(routineExercises).insert(RoutineExercisesCompanion.insert(
-          routineId: routineId,
-          exerciseName: exercise['name'] as String,
-          category: exercise['category'] as String,
-          exerciseType: Value(exercise['exerciseType'] as String?),
-          trackingType: Value(exercise['trackingType'] as String?),
-          exerciseOrder: i,
-          sets: Value(exercise['sets'] as String?),
-        ));
-      }
+      await _insertRoutineExercises(routineId, exercisesList);
     });
+  }
+
+  /// Replaces a routine's title and exercises, all or nothing.
+  Future<void> updateRoutine(String routineId, String title, List<Map<String, dynamic>> exercisesList) async {
+    await transaction(() async {
+      await (update(routines)..where((t) => t.id.equals(routineId))).write(RoutinesCompanion(title: Value(title)));
+      await (delete(routineExercises)..where((t) => t.routineId.equals(routineId))).go();
+      await _insertRoutineExercises(routineId, exercisesList);
+    });
+  }
+
+  Future<void> _insertRoutineExercises(String routineId, List<Map<String, dynamic>> exercisesList) async {
+    for (int i = 0; i < exercisesList.length; i++) {
+      final exercise = exercisesList[i];
+      await into(routineExercises).insert(RoutineExercisesCompanion.insert(
+        routineId: routineId,
+        exerciseName: exercise['name'] as String,
+        category: exercise['category'] as String,
+        exerciseType: Value(exercise['exerciseType'] as String?),
+        trackingType: Value(exercise['trackingType'] as String?),
+        exerciseOrder: i,
+        sets: Value(exercise['sets'] as String?),
+      ));
+    }
   }
 
   Future<void> deleteRoutine(String routineId) async {

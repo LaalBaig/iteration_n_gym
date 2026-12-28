@@ -12,6 +12,7 @@ import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/screens/workout_history_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
+import 'package:gym_app_winter/database/database.dart' show RoutineWithExercises;
 import 'package:gym_app_winter/screens/create_routine_screen.dart';
 import 'package:gym_app_winter/screens/explore_routines_screen.dart';
 import 'package:gym_app_winter/screens/export_history_screen.dart';
@@ -139,7 +140,7 @@ class AppRouter {
       ),
       GoRoute(
         path: '/create_routine',
-        builder: (context, state) => const CreateRoutineScreen(),
+        builder: (context, state) => CreateRoutineScreen(routine: state.extra as RoutineWithExercises?),
       ),
       GoRoute(
         path: '/explore_routines',

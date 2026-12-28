@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:figma_squircle/figma_squircle.dart';
@@ -208,14 +209,14 @@ class HistoryTile extends StatelessWidget {
 
   String _formatSet(Map<String, dynamic> set) {
     if (variant == LogSetCardVariant.timed) {
-      final seconds = (set['time'] as int?) ?? (set['weight'] as int?) ?? 0;
+      final seconds = (set['time'] as int?) ?? setWeight(set).toInt();
       final min = (seconds ~/ 60).toString().padLeft(2, '0');
       final sec = (seconds % 60).toString().padLeft(2, '0');
       return "$min:$sec";
     } else if (variant == LogSetCardVariant.bodyweight) {
       return "${(set['reps'] as int?) ?? 0}  reps";
     } else {
-      return "${(set['reps'] as int?) ?? 0}  reps  x  ${(set['weight'] as int?) ?? 0} kg";
+      return "${(set['reps'] as int?) ?? 0}  reps  x  ${formatWeight(setWeight(set))} kg";
     }
   }
 

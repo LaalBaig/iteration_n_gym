@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
@@ -181,7 +182,7 @@ class WorkoutManager extends ChangeNotifier {
       for (var set in sets) {
         if (_isSetLogged(exerciseName, set)) {
           volume += calcSetVolume(
-            weight: ((set['weight'] as int?) ?? 0).toDouble(),
+            weight: setWeight(set),
             reps: (set['reps'] as int?) ?? 0,
             trackingType: exercise.trackingType,
             category: exercise.category,
@@ -630,7 +631,7 @@ class WorkoutManager extends ChangeNotifier {
             exerciseId: Value(exerciseId),
             exerciseName: exerciseName,
             setNumber: i + 1,
-            weight: ((completedSets[i]['weight'] as int?) ?? 0).toDouble(),
+            weight: setWeight(completedSets[i]),
             reps: (completedSets[i]['reps'] as int?) ?? 0,
             time: completedSets[i].containsKey('time') ? Value(completedSets[i]['time'] as int?) : const Value.absent(),
             notes: i == 0 ? Value(exerciseNote?.isNotEmpty == true ? exerciseNote : null) : const Value.absent(),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:flutter/material.dart';
@@ -69,7 +70,7 @@ class LogSetCard extends StatefulWidget {
 }
 
 class _SetData {
-  int weight;
+  double weight;
   int reps;
   bool isCompleted;
 
@@ -100,7 +101,7 @@ class _SetData {
         durationMs = 0,
         isRunning = false,
         timeBeforeStartMs = 0,
-        weightTextController = TextEditingController(text: weight > 0 ? weight.toString() : ''),
+        weightTextController = TextEditingController(text: weight > 0 ? formatWeight(weight) : ''),
         repsTextController = TextEditingController(text: reps > 0 ? reps.toString() : ''),
         weightFocusNode = FocusNode(),
         repsFocusNode = FocusNode();
@@ -185,7 +186,7 @@ class _LogSetCardState extends State<LogSetCard> {
   bool get _isLiveWorkout =>
       widget.showCheckmark && !widget.showLogButton && widget.onChanged == null;
 
-  _SetData _createSetData({int weight = 0, int reps = 0}) {
+  _SetData _createSetData({double weight = 0, int reps = 0}) {
     return _SetData(
       weight: weight,
       reps: reps,
@@ -222,14 +223,14 @@ class _LogSetCardState extends State<LogSetCard> {
 
     if (widget.initialSets != null && widget.initialSets!.isNotEmpty) {
       for (var setMap in widget.initialSets!) {
-        int w = (setMap['weight'] as int?) ?? 0;
+        double w = setWeight(setMap);
         int r = (setMap['reps'] as int?) ?? 0;
         bool completed = ((setMap['isCompleted'] as int?) ?? 0) == 1;
 
         final setData = _createSetData(weight: w, reps: r);
         setData.isCompleted = completed;
         if (widget.variant == LogSetCardVariant.timed) {
-          int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
+          int w = (setMap['time'] as int?) ?? setWeight(setMap).toInt();
           setData.durationMs = w * 1000;
           setData.timeBeforeStartMs = w * 1000;
         }
@@ -240,7 +241,7 @@ class _LogSetCardState extends State<LogSetCard> {
       final activeSets = WorkoutManager().getLogsForExercise(widget.exerciseName);
       if (activeSets != null && activeSets.isNotEmpty) {
         for (var setMap in activeSets) {
-          int w = (setMap['weight'] as int?) ?? 0;
+          double w = setWeight(setMap);
           int r = (setMap['reps'] as int?) ?? 0;
           bool completed = (setMap['isCompleted'] as int?) == 1;
 
@@ -248,7 +249,7 @@ class _LogSetCardState extends State<LogSetCard> {
           setData.isCompleted = completed;
           setData.isPrefilled = (setMap['isPrefilled'] as int?) == 1;
           if (widget.variant == LogSetCardVariant.timed) {
-            int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
+            int w = (setMap['time'] as int?) ?? setWeight(setMap).toInt();
             setData.durationMs = w * 1000;
             setData.timeBeforeStartMs = w * 1000;
             setData.targetMs = ((setMap['targetTime'] as int?) ?? 0) * 1000;
@@ -379,14 +380,14 @@ class _LogSetCardState extends State<LogSetCard> {
       if (set.isSuggestion) continue;
       // Only a finished timed set can be a record, not one still running.
       if (widget.variant == LogSetCardVariant.timed && (set.isRunning || !set.isCompleted)) continue;
-      if (tracker.add(weight: set.weight.toDouble(), reps: set.reps, seconds: set.durationMs ~/ 1000)) rows.add(i);
+      if (tracker.add(weight: set.weight, reps: set.reps, seconds: set.durationMs ~/ 1000)) rows.add(i);
     }
     return rows;
   }
 
   void _addSet() {
     setState(() {
-      int initialWeight = 0;
+      double initialWeight = 0;
       int initialReps = 0;
       
       if (_sets.isNotEmpty) {
@@ -397,7 +398,20 @@ class _LogSetCardState extends State<LogSetCard> {
       final newSet = _createSetData(weight: initialWeight, reps: initialReps);
       // A copy of an untouched suggestion is still only a suggestion.
       newSet.isPrefilled = _sets.isNotEmpty && _sets.last.isSuggestion;
-      if (_sets.isNotEmpty) newSet.targetMs = _sets.last.targetMs;
+      if (_sets.isNotEmpty) {
+        final last = _sets.last;
+        final doneMs = last.isRunning ? 0 : last.durationMs ~/ 1000 * 1000;
+        newSet.targetMs = last.targetMs;
+        if (widget.onChanged != null) {
+          // Routine builder / past-workout editor: the time is just a value.
+          newSet.durationMs = doneMs;
+          newSet.timeBeforeStartMs = doneMs;
+          if (widget.variant == LogSetCardVariant.timed) newSet.isCompleted = doneMs > 0;
+        } else if (newSet.targetMs == 0) {
+          // The new set isn't done yet, so aim for the same time.
+          newSet.targetMs = doneMs;
+        }
+      }
       newSet.weightFocusNode.addListener(() => setState(() {}));
       newSet.repsFocusNode.addListener(() => setState(() {}));
       _sets.add(newSet);
@@ -789,9 +803,9 @@ class _LogSetCardState extends State<LogSetCard> {
           setData.reps = log.reps;
           setData.repsTextController.text = log.reps > 0 ? log.reps.toString() : '';
         } else {
-          setData.weight = log.weight.toInt();
+          setData.weight = log.weight;
           setData.reps = log.reps;
-          setData.weightTextController.text = log.weight > 0 ? log.weight.toInt().toString() : '';
+          setData.weightTextController.text = log.weight > 0 ? formatWeight(log.weight) : '';
           setData.repsTextController.text = log.reps > 0 ? log.reps.toString() : '';
         }
         _notifyChanges();
@@ -1261,7 +1275,7 @@ class _LogSetCardState extends State<LogSetCard> {
                 } else if (widget.variant == LogSetCardVariant.bodyweight) {
                   previousText = "${log.reps}";
                 } else {
-                  previousText = "${log.weight.toInt()} × ${log.reps}";
+                  previousText = "${formatWeight(log.weight)} × ${log.reps}";
                 }
               }
 
@@ -1569,7 +1583,7 @@ class _LogSetCardState extends State<LogSetCard> {
           child: TextField(
             controller: setData.weightTextController,
             focusNode: setData.weightFocusNode,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textAlign: TextAlign.center,
             textAlignVertical: TextAlignVertical.center,
             style: TextStyle(
@@ -1597,11 +1611,11 @@ class _LogSetCardState extends State<LogSetCard> {
                 ),
               ),
             ),
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [weightInputFormatter],
             onChanged: (val) {
               setState(() {
                 setData.isPrefilled = false;
-                setData.weight = int.tryParse(val) ?? 0;
+                setData.weight = parseWeight(val);
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
                 }

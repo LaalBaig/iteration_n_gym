@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/constants/spacing.dart';
@@ -139,7 +140,7 @@ class _PRRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
               ),
               child: Text(
-                '${weight % 1 == 0 ? weight.toInt() : weight} kg',
+                '${formatWeight(weight)} kg',
                 style: TextStyle(
                   fontSize: ResponsiveHelper.sp(13),
                   fontWeight: FontWeight.bold,

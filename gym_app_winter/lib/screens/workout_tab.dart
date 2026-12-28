@@ -125,6 +125,14 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
                 },
               ),
               ListTile(
+                leading: Icon(Icons.edit_outlined, color: colorScheme.primary),
+                title: Text("Edit Routine", style: TextStyle(fontWeight: FontWeight.bold)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  context.push('/create_routine', extra: routine);
+                },
+              ),
+              ListTile(
                 leading: Icon(Icons.delete_outline, color: Colors.red),
                 title: Text("Delete Routine", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
                 onTap: () async {
@@ -207,7 +215,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
               };
             }
             return {
-              'weight': (s['weight'] as num).toInt(),
+              'weight': s['weight'] as num,
               'reps': (s['reps'] as num).toInt(),
               'isCompleted': 0,
               'isPrefilled': 1,

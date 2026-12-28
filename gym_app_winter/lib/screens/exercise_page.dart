@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:go_router/go_router.dart';
@@ -94,7 +95,7 @@ class _ExercisePageState extends State<ExercisePage> {
                 );
                 return HistoryTile(
                   setData: entry.value.map((e) => {
-                    'weight': e.log.weight.toInt(),
+                    'weight': e.log.weight,
                     'reps': e.log.reps,
                     'time': e.log.time ?? e.log.weight.toInt(),
                     'isPR': prIds.contains(e.log.id) ? 1 : 0,
@@ -180,7 +181,7 @@ class _ExercisePageState extends State<ExercisePage> {
                             exerciseId: Value(_exercise?.id),
                             exerciseName: widget.exerciseName,
                             setNumber: i + 1,
-                            weight: ((setData[i]['weight'] as int?) ?? 0).toDouble(),
+                            weight: setWeight(setData[i]),
                             reps: (setData[i]['reps'] as int?) ?? 0,
                             time: setData[i].containsKey('time') ? Value(setData[i]['time'] as int?) : const Value.absent(),
                           ),

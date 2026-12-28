@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:figma_squircle/figma_squircle.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/constants/spacing.dart';
@@ -42,7 +43,7 @@ class WorkoutSummaryCard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: _StatItem(label: 'Volume', value: '${formatStatNumber(s.volumeKg)} kg', isHighlight: true)),
-              Expanded(child: _StatItem(label: 'Heaviest', value: s.heaviestKg > 0 ? '${formatStatNumber(s.heaviestKg)} kg' : '–')),
+              Expanded(child: _StatItem(label: 'Heaviest', value: s.heaviestKg > 0 ? '${formatWeight(s.heaviestKg)} kg' : '–')),
               Expanded(child: _StatItem(label: 'Timed', value: s.timedSeconds > 0 ? formatSeconds(s.timedSeconds) : '–')),
             ],
           ),

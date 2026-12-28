@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -76,6 +77,9 @@ class _ProgressChartState extends State<ProgressChart> {
       return now.difference(tile.date!) <= duration;
     }).toList();
   }
+
+  String _formatValue(double value) =>
+      _selectedMetric == 'Max Weight' ? formatWeight(value) : value.toInt().toString();
 
   List<FlSpot> _getSpots(List<HistoryTile> filteredHistory) {
     List<FlSpot> spots = [];
@@ -264,7 +268,7 @@ class _ProgressChartState extends State<ProgressChart> {
                             return Padding(
                               padding: EdgeInsets.only(right: 12.0),
                               child: Text(
-                                value.toInt().toString(),
+                                _formatValue(value),
                                 style: TextStyle(color: context.colors.emptyText, fontSize: ResponsiveHelper.sp(10)),
                                 textAlign: TextAlign.right,
                               ),
@@ -312,7 +316,7 @@ class _ProgressChartState extends State<ProgressChart> {
                         getTooltipItems: (touchedSpots) {
                           return touchedSpots.map((spot) {
                             return LineTooltipItem(
-                              '${spot.y.toInt()}',
+                              _formatValue(spot.y),
                               TextStyle(
                                 color: isDark ? Colors.white : const Color(0xFF111111),
                                 fontWeight: FontWeight.bold,

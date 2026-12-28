@@ -123,7 +123,7 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
             );
             return HistoryTile(
               setData: entry.value.map((e) => {
-                'weight': e.log.weight.toInt(),
+                'weight': e.log.weight,
                 'reps': e.log.reps,
                 'time': e.log.time ?? e.log.weight.toInt(),
                 'isPR': prIds.contains(e.log.id) ? 1 : 0,

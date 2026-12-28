@@ -6,11 +6,18 @@ import 'package:go_router/go_router.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
+import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
 
+enum _LeaveChoice { save, discard }
+
 class CreateRoutineScreen extends StatefulWidget {
-  const CreateRoutineScreen({super.key});
+  const CreateRoutineScreen({super.key, this.routine});
+
+  /// The routine to edit; null to create a new one.
+  final RoutineWithExercises? routine;
 
   @override
   State<CreateRoutineScreen> createState() => _CreateRoutineScreenState();
@@ -30,6 +37,8 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
   @override
   void initState() {
     super.initState();
+    if (_isEditing) _loadRoutine(widget.routine!);
+    _savedState = _currentState();
     _titleController.addListener(_onTitleChanged);
   }
 
@@ -39,6 +48,116 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
     _titleController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  static LogSetCardVariant _variantOf(Exercise e) => variantFor(
+        trackingType: e.trackingType,
+        exerciseType: e.exerciseType,
+        category: e.category,
+      );
+
+  bool get _isEditing => widget.routine != null;
+
+  /// What the screen opened with, to tell whether anything has changed.
+  late final String _savedState;
+
+  String _currentState() => jsonEncode([
+        _titleController.text.trim(),
+        for (final e in _exercises) [e.name, _routineSets[e.id]],
+      ]);
+
+  bool get _hasUnsavedChanges => _currentState() != _savedState;
+
+  static List<Map<String, dynamic>> _emptySets() => [
+        {'weight': 0, 'reps': 0, 'isCompleted': 0},
+      ];
+
+  void _loadRoutine(RoutineWithExercises routine) {
+    _titleController.text = routine.routine.title;
+    _showHelpBanner = false;
+    for (final re in routine.exercises) {
+      final id = 'routine_exercise_${re.id}';
+      _exercises.add(Exercise(
+        id: id,
+        name: re.exerciseName,
+        category: re.category,
+        lastLog: '',
+        exerciseType: re.exerciseType,
+        trackingType: re.trackingType,
+      ));
+      var sets = <Map<String, dynamic>>[];
+      try {
+        sets = (jsonDecode(re.sets ?? '[]') as List).cast<Map<String, dynamic>>().toList();
+      } catch (e) {
+        debugPrint('Reading routine sets failed: $e');
+      }
+      // Never empty: LogSetCard would show the active workout's sets instead.
+      _routineSets[id] = sets.isEmpty ? _emptySets() : sets;
+    }
+  }
+
+  /// Names must be unique: a workout started from the routine keys its sets
+  /// by exercise name.
+  bool _refuseDuplicate(Exercise exercise) {
+    if (!_exercises.any((e) => e.name == exercise.name)) return false;
+    _showMessage("${exercise.name} is already in this routine");
+    return true;
+  }
+
+  void _showMessage(String text) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+  }
+
+  /// Back was pressed (or Cancel) and the screen was not allowed to close.
+  void _onBackBlocked() async {
+    if (_isSaving) return;
+    if (_isReordering) {
+      setState(() => _isReordering = false);
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final choice = await showDialog<_LeaveChoice>(
+      context: context,
+      builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          backgroundColor: colorScheme.surface,
+          title: Text(_isEditing ? "Save your changes?" : "Save this routine?"),
+          content: Text("If you leave without saving, your changes are lost."),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, _LeaveChoice.discard),
+              child: Text("Discard", style: TextStyle(color: colorScheme.error)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text("Continue Editing", style: TextStyle(color: colorScheme.onSurfaceVariant)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, _LeaveChoice.save),
+              child: Text("Save", style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case _LeaveChoice.discard:
+        Navigator.of(context).pop();
+      case _LeaveChoice.save:
+        if (_titleController.text.trim().isEmpty) {
+          _showMessage("Give the routine a title first");
+        } else if (_exercises.isEmpty) {
+          _showMessage("Add an exercise first");
+        } else {
+          _saveRoutine();
+        }
+      case null:
+        break;
+    }
   }
 
   void _onTitleChanged() {
@@ -64,12 +183,10 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
           trackingType: result.trackingType,
         );
       }
-      if (exercise != null) {
+      if (exercise != null && mounted && !_refuseDuplicate(exercise)) {
         setState(() {
           _exercises.add(exercise!);
-          _routineSets[exercise.id] = [
-            {'weight': 0, 'reps': 0, 'isCompleted': 0}
-          ];
+          _routineSets[exercise.id] = _emptySets();
           _newlyAddedExerciseId = exercise.id;
           _newlyAddedCardKey = GlobalKey();
         });
@@ -113,16 +230,20 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
         return map;
       }).toList();
 
-      await db.insertRoutine(title, exercisesMap);
+      if (_isEditing) {
+        await db.updateRoutine(widget.routine!.routine.id, title, exercisesMap);
+      } else {
+        await db.insertRoutine(title, exercisesMap);
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Routine created successfully!"),
+          SnackBar(
+            content: Text(_isEditing ? "Routine updated" : "Routine created successfully!"),
             behavior: SnackBarBehavior.floating,
           ),
         );
-        context.pop();
+        Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
@@ -150,6 +271,16 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
 
     final bool isSaveEnabled = _titleController.text.trim().isNotEmpty && _exercises.isNotEmpty && !_isSaving;
 
+    return PopScope(
+      canPop: !_isSaving && !_isReordering && !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBackBlocked();
+      },
+      child: _buildScaffold(theme, colorScheme, isDark, isSaveEnabled),
+    );
+  }
+
+  Widget _buildScaffold(ThemeData theme, ColorScheme colorScheme, bool isDark, bool isSaveEnabled) {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
@@ -165,9 +296,7 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
             _isReordering
                 ? const SizedBox.shrink()
                 : TextButton(
-                    onPressed: () {
-                      context.pop();
-                    },
+                    onPressed: () => Navigator.maybePop(context),
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
@@ -184,7 +313,7 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
                   ),
             // Title
             Text(
-              _isReordering ? "Reorder Exercises" : "Create Routine",
+              _isReordering ? "Reorder Exercises" : (_isEditing ? "Edit Routine" : "Create Routine"),
               style: TextStyle(
                 color: colorScheme.onSurface,
                 fontSize: ResponsiveHelper.sp(18),
@@ -520,16 +649,7 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
         }
 
         final exercise = _exercises[index];
-        LogSetCardVariant variant = LogSetCardVariant.weighted;
-        final tType = exercise.trackingType?.toLowerCase();
-        final eType = exercise.exerciseType?.toLowerCase();
-        final cat = exercise.category.toLowerCase();
-
-        if (tType == 'time based' || tType == 'timed' || cat == 'timed' || cat == 'cardio') {
-          variant = LogSetCardVariant.timed;
-        } else if (eType == 'bodyweight' || cat == 'bodyweight') {
-          variant = LogSetCardVariant.bodyweight;
-        }
+        final variant = _variantOf(exercise);
 
         return Padding(
           key: exercise.id == _newlyAddedExerciseId ? _newlyAddedCardKey : null,
@@ -544,7 +664,8 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
             isHighlighted: exercise.id == _newlyAddedExerciseId,
             initialSets: _routineSets[exercise.id],
             onChanged: (newSets) {
-              _routineSets[exercise.id] = newSets;
+              // Rebuild, so the back button knows there are changes.
+              setState(() => _routineSets[exercise.id] = newSets);
             },
             onAddSet: () {},
             onFinish: (sets) {},
@@ -568,12 +689,13 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
                     trackingType: result.trackingType,
                   );
                 }
-                if (newExercise != null) {
+                if (newExercise != null && mounted && !_refuseDuplicate(newExercise)) {
                   setState(() {
                     _exercises[index] = newExercise!;
-                    _routineSets[newExercise.id] = _routineSets.remove(exercise.id) ?? [
-                      {'weight': 0, 'reps': 0, 'isCompleted': 0}
-                    ];
+                    final oldSets = _routineSets.remove(exercise.id);
+                    // Sets of another type don't carry over: 60 kg is not 60 s.
+                    _routineSets[newExercise.id] =
+                        oldSets != null && _variantOf(newExercise) == variant ? oldSets : _emptySets();
                   });
                 }
               }

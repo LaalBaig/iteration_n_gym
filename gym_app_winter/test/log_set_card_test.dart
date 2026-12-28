@@ -118,6 +118,34 @@ void main() {
     await teardown(tester);
   });
 
+  testWidgets('a fractional weight can be typed, copied and saved', (tester) async {
+    await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [
+      {'weight': 20, 'reps': 8, 'isCompleted': 0},
+    ]);
+    List<dynamic> weights() => [for (final s in manager.getLogsForExercise('Bench Press')!) s['weight']];
+
+    await tester.enterText(find.byType(TextField).first, '22.5');
+    await tester.pump();
+    expect(weights(), [22.5]);
+    await tester.enterText(find.byType(TextField).first, '2,5'); // comma keyboards
+    await tester.pump();
+    expect(weights(), [2.5]);
+    await tester.enterText(find.byType(TextField).first, '2.5.1'); // refused
+    await tester.pump();
+    expect(weights(), [2.5]);
+
+    await tester.tap(find.text('Add set'));
+    await tester.pumpAndSettle();
+    expect(weights(), [2.5, 2.5]);
+    expect(find.text('2.5'), findsOneWidget);
+    expect(manager.totalVolume, 40);
+
+    await tester.runAsync(() => manager.finishWorkout());
+    final logs = await tester.runAsync(() => db.getLogsForExercise('Bench Press'));
+    expect(logs!.map((l) => l.weight), [2.5, 2.5]);
+    await teardown(tester);
+  });
+
   group('target time', () {
     Future<void> pumpPlank(WidgetTester tester, {Map<String, dynamic> extra = const {}}) => pumpCard(
           tester,
@@ -180,6 +208,17 @@ void main() {
       expect(find.textContaining('01:00.00'), findsOneWidget);
       expect(find.text('PR'), findsOneWidget);
       expect(stored()['time'], 60);
+      await teardown(tester);
+    });
+
+    testWidgets('Add set aims for the time of a set done without a target', (tester) async {
+      await pumpPlank(tester, extra: {'time': 45, 'isCompleted': 1});
+      await tester.tap(find.text('Add set'));
+      await tester.pumpAndSettle();
+      final added = manager.getLogsForExercise('Plank')!.last;
+      expect(added['targetTime'], 45);
+      expect(added['time'], 0);
+      expect(manager.completedSetsCount, 1); // the new set isn't done yet
       await teardown(tester);
     });
 

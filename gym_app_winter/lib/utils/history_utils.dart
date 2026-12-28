@@ -1,3 +1,4 @@
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
@@ -22,7 +23,7 @@ LogSetCardVariant variantFromLogs(List<ExerciseLog> logs) {
 
 /// Whether a set map holds enough to be worth saving for its layout.
 bool setHasValues(LogSetCardVariant variant, Map<String, dynamic> set) {
-  final weight = (set['weight'] as int?) ?? 0;
+  final weight = setWeight(set);
   final reps = (set['reps'] as int?) ?? 0;
   final time = (set['time'] as int?) ?? 0;
   switch (variant) {
@@ -45,7 +46,7 @@ List<Map<String, dynamic>> logsToSetMaps(List<ExerciseLog> logs, LogSetCardVaria
       case LogSetCardVariant.bodyweight:
         return <String, dynamic>{'weight': 0, 'reps': l.reps, 'isCompleted': 1};
       case LogSetCardVariant.weighted:
-        return <String, dynamic>{'weight': l.weight.toInt(), 'reps': l.reps, 'isCompleted': 1};
+        return <String, dynamic>{'weight': l.weight, 'reps': l.reps, 'isCompleted': 1};
     }
   }).toList();
 }
@@ -59,8 +60,7 @@ String formatLoggedSet(ExerciseLog log) {
   if (time > 0) return _mmss(time);
   if (log.weight > 0 && log.reps == 0) return _mmss(log.weight.toInt()); // pre-v11 timed
   if (log.weight == 0 && log.reps > 0) return '${log.reps} reps';
-  final w = log.weight % 1 == 0 ? log.weight.toInt().toString() : log.weight.toString();
-  return '${w}kg x ${log.reps}';
+  return '${formatWeight(log.weight)}kg x ${log.reps}';
 }
 
 String formatWorkoutDuration(DateTime start, DateTime? end) {
