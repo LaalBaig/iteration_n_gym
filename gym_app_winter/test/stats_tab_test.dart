@@ -6,6 +6,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/screens/stats_tab.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 void main() {
@@ -94,7 +95,7 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('bodyweight changes reach the mounted tab', (tester) async {
+  testWidgets('a first bodyweight reaches the mounted tab; later changes leave history alone', (tester) async {
     await pumpStats(tester);
     await tester.runAsync(() async {
       await db.addExercise(ExercisesCompanion.insert(
@@ -106,9 +107,20 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    Bodyweight.kg.value = 80;
-    await tester.pump();
+    SharedPreferences.setMockInitialValues({});
+    Future<void> setWeight(double kg) async {
+      await tester.runAsync(() async {
+        await Bodyweight.set(kg);
+        await Future.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pump();
+    }
+
+    await setWeight(80);
     expect(find.text('1,300 kg'), findsWidgets); // 500 bench + 80 × 10 push-ups this week
+
+    await setWeight(60);
+    expect(find.text('1,300 kg'), findsWidgets);
     Bodyweight.kg.value = null;
     await teardown(tester);
   });

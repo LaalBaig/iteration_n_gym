@@ -43,7 +43,8 @@ bool isTimedSet(LogWithWorkoutAndExercise item) {
           LogSetCardVariant.timed;
 }
 
-double liftVolumeKg(LogWithWorkoutAndExercise item, double? bodyweightKg) {
+/// Uses the bodyweight recorded with the workout, not today's.
+double liftVolumeKg(LogWithWorkoutAndExercise item) {
   if (isTimedSet(item)) return 0;
   return calcSetVolume(
     weight: item.log.weight,
@@ -51,7 +52,7 @@ double liftVolumeKg(LogWithWorkoutAndExercise item, double? bodyweightKg) {
     trackingType: item.exercise.trackingType,
     category: item.exercise.category,
     exerciseType: item.exercise.exerciseType,
-    bodyweightKg: bodyweightKg,
+    bodyweightKg: item.workout.bodyweightKg,
   );
 }
 
@@ -86,7 +87,7 @@ class StatsSummary {
   final int timedSeconds;
 }
 
-StatsSummary summarize(List<LogWithWorkoutAndExercise> logs, double? bodyweightKg) {
+StatsSummary summarize(List<LogWithWorkoutAndExercise> logs) {
   var reps = 0;
   var volume = 0.0;
   var heaviest = 0.0;
@@ -97,7 +98,7 @@ StatsSummary summarize(List<LogWithWorkoutAndExercise> logs, double? bodyweightK
       continue;
     }
     reps += item.log.reps;
-    volume += liftVolumeKg(item, bodyweightKg);
+    volume += liftVolumeKg(item);
     if (item.log.weight > heaviest) heaviest = item.log.weight;
   }
   return StatsSummary(
@@ -119,8 +120,7 @@ class RankedExercise {
 
 /// Lifts ranked by kg volume. Timed sets are left out, not added as seconds.
 List<RankedExercise> topExercisesByVolume(
-  List<LogWithWorkoutAndExercise> logs,
-  double? bodyweightKg, {
+  List<LogWithWorkoutAndExercise> logs, {
   int count = 5,
 }) {
   final volume = <String, double>{};
@@ -128,7 +128,7 @@ List<RankedExercise> topExercisesByVolume(
   for (final item in logs) {
     if (isTimedSet(item)) continue;
     final name = item.exercise.name;
-    volume[name] = (volume[name] ?? 0) + liftVolumeKg(item, bodyweightKg);
+    volume[name] = (volume[name] ?? 0) + liftVolumeKg(item);
     sets[name] = (sets[name] ?? 0) + 1;
   }
   final ranked = volume.entries.where((e) => e.value > 0).map((e) => RankedExercise(e.key, e.value, sets[e.key]!)).toList()
@@ -218,11 +218,10 @@ DateTime? earliestLog(List<LogWithWorkoutAndExercise> logs) {
 List<double> volumeTrend(
   List<LogWithWorkoutAndExercise> logs,
   PeriodBuckets buckets,
-  double? bodyweightKg,
 ) {
   final values = List.filled(buckets.length, 0.0);
   for (final item in logs) {
-    values[buckets.indexOf(item.workout.startTime)] += liftVolumeKg(item, bodyweightKg);
+    values[buckets.indexOf(item.workout.startTime)] += liftVolumeKg(item);
   }
   return values;
 }

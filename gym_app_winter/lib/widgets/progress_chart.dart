@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -11,14 +12,12 @@ class ProgressChart extends StatefulWidget {
   final List<HistoryTile> history;
   final String initialMetric;
   final LogSetCardVariant variant;
-  final double? bodyweightKg;
 
   const ProgressChart({
     super.key,
     required this.history,
     this.initialMetric = 'Volume',
     this.variant = LogSetCardVariant.weighted,
-    this.bodyweightKg,
   });
 
   @override
@@ -79,6 +78,9 @@ class _ProgressChartState extends State<ProgressChart> {
     }).toList();
   }
 
+  String _formatValue(double value) =>
+      _selectedMetric == 'Max Weight' ? formatWeight(value) : value.toInt().toString();
+
   List<FlSpot> _getSpots(List<HistoryTile> filteredHistory) {
     List<FlSpot> spots = [];
     // Reverse the history so that the oldest logs are processed first (left)
@@ -97,7 +99,7 @@ class _ProgressChartState extends State<ProgressChart> {
                trackingType: widget.variant == LogSetCardVariant.timed ? 'timed' : null,
                category: widget.variant == LogSetCardVariant.bodyweight ? 'bodyweight' : '',
                exerciseType: widget.variant == LogSetCardVariant.bodyweight ? 'bodyweight' : null,
-               bodyweightKg: widget.bodyweightKg,
+               bodyweightKg: orderedHistory[i].bodyweightKg,
              );
            }
         } else if (_selectedMetric == 'Max Weight') {
@@ -266,7 +268,7 @@ class _ProgressChartState extends State<ProgressChart> {
                             return Padding(
                               padding: EdgeInsets.only(right: 12.0),
                               child: Text(
-                                value.toInt().toString(),
+                                _formatValue(value),
                                 style: TextStyle(color: context.colors.emptyText, fontSize: ResponsiveHelper.sp(10)),
                                 textAlign: TextAlign.right,
                               ),
@@ -314,7 +316,7 @@ class _ProgressChartState extends State<ProgressChart> {
                         getTooltipItems: (touchedSpots) {
                           return touchedSpots.map((spot) {
                             return LineTooltipItem(
-                              '${spot.y.toInt()}',
+                              _formatValue(spot.y),
                               TextStyle(
                                 color: isDark ? Colors.white : const Color(0xFF111111),
                                 fontWeight: FontWeight.bold,

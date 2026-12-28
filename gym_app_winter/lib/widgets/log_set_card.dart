@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/utils/pr_utils.dart';
 
 enum LogSetCardVariant {
   weighted,
@@ -68,16 +70,23 @@ class LogSetCard extends StatefulWidget {
 }
 
 class _SetData {
-  int weight;
+  double weight;
   int reps;
   bool isCompleted;
+
+  /// Values copied in from a routine and not yet touched: shown greyed out,
+  /// and not saved unless the set is ticked. Any edit clears it.
+  bool isPrefilled = false;
+  bool get isSuggestion => isPrefilled && !isCompleted;
+
   final TextEditingController weightTextController;
   final TextEditingController repsTextController;
   final FocusNode weightFocusNode;
   final FocusNode repsFocusNode;
 
   // Stopwatch state properties
-  int durationMs; // Duration in milliseconds
+  int durationMs; // Time done so far, in milliseconds
+  int targetMs = 0; // Time to stop at; 0 = count up until stopped
   bool isRunning;
   Timer? stopwatchTimer;
   DateTime? timerStartTime;
@@ -92,19 +101,25 @@ class _SetData {
         durationMs = 0,
         isRunning = false,
         timeBeforeStartMs = 0,
-        weightTextController = TextEditingController(text: weight > 0 ? weight.toString() : ''),
+        weightTextController = TextEditingController(text: weight > 0 ? formatWeight(weight) : ''),
         repsTextController = TextEditingController(text: reps > 0 ? reps.toString() : ''),
         weightFocusNode = FocusNode(),
         repsFocusNode = FocusNode();
 
   void startTimer(VoidCallback onTick) {
     if (isRunning) return;
+    if (targetMs > 0 && durationMs >= targetMs) {
+      durationMs = 0;
+      timeBeforeStartMs = 0;
+    }
     isRunning = true;
     timerStartTime = DateTime.now();
     stopwatchTimer = Timer.periodic(const Duration(milliseconds: 10), (timer) {
       final now = DateTime.now();
       final elapsed = now.difference(timerStartTime!).inMilliseconds;
       durationMs = timeBeforeStartMs + elapsed;
+      // WorkoutManager ends the set at the target; never show more than that.
+      if (targetMs > 0 && durationMs > targetMs) durationMs = targetMs;
       onTick();
     });
   }
@@ -122,6 +137,13 @@ class _SetData {
     durationMs = 0;
     timeBeforeStartMs = 0;
     onTick();
+  }
+
+  /// "01:30"
+  String formatTarget() {
+    final minutes = (targetMs ~/ 60000).toString().padLeft(2, '0');
+    final seconds = ((targetMs % 60000) ~/ 1000).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 
   String formatDuration() {
@@ -151,9 +173,9 @@ class _LogSetCardState extends State<LogSetCard> {
   String? _lastNote;
   final TextEditingController _noteController = TextEditingController();
 
-  Map<int, int> _repMaxes = {};
-  int _maxBodyweightReps = 0;
-  int _maxTimeSeconds = 0;
+  /// Every saved set of this exercise; null until loaded, so no badge
+  /// flashes up before there is something to compare with.
+  PrTracker? _savedPrs;
 
   bool _highlighted = false;
 
@@ -164,7 +186,7 @@ class _LogSetCardState extends State<LogSetCard> {
   bool get _isLiveWorkout =>
       widget.showCheckmark && !widget.showLogButton && widget.onChanged == null;
 
-  _SetData _createSetData({int weight = 0, int reps = 0}) {
+  _SetData _createSetData({double weight = 0, int reps = 0}) {
     return _SetData(
       weight: weight,
       reps: reps,
@@ -188,7 +210,10 @@ class _LogSetCardState extends State<LogSetCard> {
       });
     }
     _loadPreviousLogs();
-    
+    if (widget.onChanged == null) {
+      WorkoutManager().setTimersStopped.addListener(_onSetTimersStopped);
+    }
+
     if (widget.onChanged == null) {
       _exerciseNote = WorkoutManager().getNoteForExercise(widget.exerciseName);
       _loadLastNote();
@@ -198,14 +223,14 @@ class _LogSetCardState extends State<LogSetCard> {
 
     if (widget.initialSets != null && widget.initialSets!.isNotEmpty) {
       for (var setMap in widget.initialSets!) {
-        int w = (setMap['weight'] as int?) ?? 0;
+        double w = setWeight(setMap);
         int r = (setMap['reps'] as int?) ?? 0;
         bool completed = ((setMap['isCompleted'] as int?) ?? 0) == 1;
 
         final setData = _createSetData(weight: w, reps: r);
         setData.isCompleted = completed;
         if (widget.variant == LogSetCardVariant.timed) {
-          int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
+          int w = (setMap['time'] as int?) ?? setWeight(setMap).toInt();
           setData.durationMs = w * 1000;
           setData.timeBeforeStartMs = w * 1000;
         }
@@ -216,16 +241,18 @@ class _LogSetCardState extends State<LogSetCard> {
       final activeSets = WorkoutManager().getLogsForExercise(widget.exerciseName);
       if (activeSets != null && activeSets.isNotEmpty) {
         for (var setMap in activeSets) {
-          int w = (setMap['weight'] as int?) ?? 0;
+          double w = setWeight(setMap);
           int r = (setMap['reps'] as int?) ?? 0;
           bool completed = (setMap['isCompleted'] as int?) == 1;
 
           final setData = _createSetData(weight: w, reps: r);
           setData.isCompleted = completed;
+          setData.isPrefilled = (setMap['isPrefilled'] as int?) == 1;
           if (widget.variant == LogSetCardVariant.timed) {
-            int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
+            int w = (setMap['time'] as int?) ?? setWeight(setMap).toInt();
             setData.durationMs = w * 1000;
             setData.timeBeforeStartMs = w * 1000;
+            setData.targetMs = ((setMap['targetTime'] as int?) ?? 0) * 1000;
             final runningSince = setMap['runningSinceMs'] as int?;
             if (runningSince != null) {
               final elapsed = DateTime.now().millisecondsSinceEpoch - runningSince;
@@ -269,8 +296,29 @@ class _LogSetCardState extends State<LogSetCard> {
     }
   }
 
+  /// The manager stopped set timers (target reached, Finish pressed, or
+  /// another set started) and stored the times; show the same values here.
+  void _onSetTimersStopped() {
+    if (!mounted || !_sets.any((s) => s.isRunning)) return;
+    final stored = WorkoutManager().getLogsForExercise(widget.exerciseName);
+    setState(() {
+      for (var i = 0; i < _sets.length; i++) {
+        final set = _sets[i];
+        if (!set.isRunning) continue;
+        if (stored == null || i >= stored.length) continue;
+        if (stored[i]['runningSinceMs'] != null) continue; // still going
+        set.stopTimer();
+        final ms = ((stored[i]['time'] as int?) ?? 0) * 1000;
+        set.durationMs = ms;
+        set.timeBeforeStartMs = ms;
+        set.isCompleted = stored[i]['isCompleted'] == 1;
+      }
+    });
+  }
+
   @override
   void dispose() {
+    WorkoutManager().setTimersStopped.removeListener(_onSetTimersStopped);
     for (var set in _sets) {
       set.dispose();
     }
@@ -291,35 +339,10 @@ class _LogSetCardState extends State<LogSetCard> {
     final db = DatabaseService().db;
     try {
       final logs = await db.getLogsForExercise(widget.exerciseName);
-      if (mounted) {
-        setState(() {
-          _repMaxes.clear();
-          _maxBodyweightReps = 0;
-          _maxTimeSeconds = 0;
-        });
-      }
+      final savedPrs = PrTracker(widget.variant);
+      logs.forEach(savedPrs.addLog);
+      if (mounted) setState(() => _savedPrs = savedPrs);
       if (logs.isNotEmpty) {
-        // Compute historical PRs
-        for (var log in logs) {
-          if (widget.variant == LogSetCardVariant.weighted) {
-            if (log.reps > 0 && log.weight > 0) {
-              int currentMax = _repMaxes[log.reps] ?? 0;
-              if (log.weight.toInt() > currentMax) {
-                _repMaxes[log.reps] = log.weight.toInt();
-              }
-            }
-          } else if (widget.variant == LogSetCardVariant.bodyweight) {
-            if (log.reps > _maxBodyweightReps) {
-              _maxBodyweightReps = log.reps;
-            }
-          } else if (widget.variant == LogSetCardVariant.timed) {
-            int logTime = log.time ?? log.weight.toInt();
-            if (logTime > _maxTimeSeconds) {
-              _maxTimeSeconds = logTime;
-            }
-          }
-        }
-
         final Map<String, List<ExerciseLog>> grouped = {};
         for (var log in logs) {
           grouped.putIfAbsent(log.workoutId, () => []).add(log);
@@ -345,31 +368,26 @@ class _LogSetCardState extends State<LogSetCard> {
     }
   }
 
-  bool _isPR(_SetData setData) {
-    if (widget.variant == LogSetCardVariant.weighted) {
-      if (setData.reps > 0 && setData.weight > 0) {
-        int previousMax = _repMaxes[setData.reps] ?? 0;
-        if (previousMax == 0) return true; // First time doing these reps
-        return setData.weight > previousMax;
-      }
-    } else if (widget.variant == LogSetCardVariant.bodyweight) {
-      if (setData.reps > 0) {
-        if (_maxBodyweightReps == 0) return true;
-        return setData.reps > _maxBodyweightReps;
-      }
-    } else if (widget.variant == LogSetCardVariant.timed) {
-      int durationSec = setData.durationMs ~/ 1000;
-      if (durationSec > 0) {
-        if (_maxTimeSeconds == 0) return true;
-        return durationSec > _maxTimeSeconds;
-      }
+  /// Which rows are a PR, against saved sets and the rows above. Only where
+  /// sets are being done: a routine is a plan, and the past-workout editor's
+  /// own sets are already among the saved ones.
+  Set<int> _prRows() {
+    if (!widget.showCheckmark || _savedPrs == null) return const {};
+    final tracker = _savedPrs!.copy();
+    final rows = <int>{};
+    for (var i = 0; i < _sets.length; i++) {
+      final set = _sets[i];
+      if (set.isSuggestion) continue;
+      // Only a finished timed set can be a record, not one still running.
+      if (widget.variant == LogSetCardVariant.timed && (set.isRunning || !set.isCompleted)) continue;
+      if (tracker.add(weight: set.weight, reps: set.reps, seconds: set.durationMs ~/ 1000)) rows.add(i);
     }
-    return false;
+    return rows;
   }
 
   void _addSet() {
     setState(() {
-      int initialWeight = 0;
+      double initialWeight = 0;
       int initialReps = 0;
       
       if (_sets.isNotEmpty) {
@@ -378,6 +396,22 @@ class _LogSetCardState extends State<LogSetCard> {
       }
       
       final newSet = _createSetData(weight: initialWeight, reps: initialReps);
+      // A copy of an untouched suggestion is still only a suggestion.
+      newSet.isPrefilled = _sets.isNotEmpty && _sets.last.isSuggestion;
+      if (_sets.isNotEmpty) {
+        final last = _sets.last;
+        final doneMs = last.isRunning ? 0 : last.durationMs ~/ 1000 * 1000;
+        newSet.targetMs = last.targetMs;
+        if (widget.onChanged != null) {
+          // Routine builder / past-workout editor: the time is just a value.
+          newSet.durationMs = doneMs;
+          newSet.timeBeforeStartMs = doneMs;
+          if (widget.variant == LogSetCardVariant.timed) newSet.isCompleted = doneMs > 0;
+        } else if (newSet.targetMs == 0) {
+          // The new set isn't done yet, so aim for the same time.
+          newSet.targetMs = doneMs;
+        }
+      }
       newSet.weightFocusNode.addListener(() => setState(() {}));
       newSet.repsFocusNode.addListener(() => setState(() {}));
       _sets.add(newSet);
@@ -414,19 +448,15 @@ class _LogSetCardState extends State<LogSetCard> {
 
   void _toggleTimer(int index) {
     final setData = _sets[index];
+    // One set runs at a time, across all exercises.
+    if (!setData.isRunning && widget.onChanged == null) WorkoutManager().stopSetTimers();
     setState(() {
       if (setData.isRunning) {
         setData.stopTimer();
         setData.isCompleted = setData.durationMs >= 1000;
         if (setData.isCompleted && _isLiveWorkout) _onSetCompleted();
       } else {
-        // Stop any other running timer
-        for (int i = 0; i < _sets.length; i++) {
-          if (i != index && _sets[i].isRunning) {
-            _sets[i].stopTimer();
-            _sets[i].isCompleted = _sets[i].durationMs >= 1000;
-          }
-        }
+        setData.isPrefilled = false;
         setData.startTimer(() {
           if (mounted) setState(() {});
         });
@@ -479,12 +509,11 @@ class _LogSetCardState extends State<LogSetCard> {
 
   void _showTimeAdjustmentBottomSheet(BuildContext context, int index) async {
     final setData = _sets[index];
-    final isRunningBefore = setData.isRunning;
-    if (isRunningBefore) {
-      setData.stopTimer();
-    }
+    // A set that can still be timed gets a target; a finished one (or one in
+    // the routine builder / past-workout editor) has its time corrected.
+    final asksTarget = widget.showCheckmark && !setData.isCompleted;
 
-    final result = await showModalBottomSheet<int>(
+    final result = await showModalBottomSheet<({int ms, bool isTarget})>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -496,8 +525,9 @@ class _LogSetCardState extends State<LogSetCard> {
         final Color brandPurple = colorScheme.primary;
         final Color borderTheme = colorScheme.outlineVariant;
 
-        int tempMin = (setData.durationMs ~/ 60000).clamp(0, 99);
-        int tempSec = ((setData.durationMs % 60000) ~/ 1000).clamp(0, 59);
+        final initialMs = asksTarget ? setData.targetMs : setData.durationMs;
+        int tempMin = (initialMs ~/ 60000).clamp(0, 99);
+        int tempSec = ((initialMs % 60000) ~/ 1000).clamp(0, 59);
 
         final minController = TextEditingController(text: tempMin.toString().padLeft(2, '0'));
         final secController = TextEditingController(text: tempSec.toString().padLeft(2, '0'));
@@ -526,7 +556,7 @@ class _LogSetCardState extends State<LogSetCard> {
                     ),
                   ),
                   Text(
-                    "Adjust time — set ${index + 1}",
+                    asksTarget ? "Target time — set ${index + 1}" : "Adjust time — set ${index + 1}",
                     style: TextStyle(
                       fontSize: ResponsiveHelper.sp(20),
                       fontWeight: FontWeight.bold,
@@ -535,7 +565,9 @@ class _LogSetCardState extends State<LogSetCard> {
                   ),
                   SizedBox(height: ResponsiveHelper.h(4)),
                   Text(
-                    "Use the arrows or tap the number to edit",
+                    asksTarget
+                        ? "The timer stops at the target. Already done? Log it as done."
+                        : "Use the arrows or tap the number to edit",
                     style: TextStyle(
                       fontSize: ResponsiveHelper.sp(14),
                       color: headerTextColor,
@@ -642,7 +674,9 @@ class _LogSetCardState extends State<LogSetCard> {
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () => asksTarget
+                              ? Navigator.pop(context, (ms: (tempMin * 60 + tempSec) * 1000, isTarget: false))
+                              : Navigator.pop(context),
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(color: borderTheme),
                             shape: RoundedRectangleBorder(
@@ -651,7 +685,7 @@ class _LogSetCardState extends State<LogSetCard> {
                             padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(14)),
                           ),
                           child: Text(
-                            "Cancel",
+                            asksTarget ? "Log as done" : "Cancel",
                             style: TextStyle(
                               color: colorScheme.onSurface,
                               fontWeight: FontWeight.bold,
@@ -664,7 +698,7 @@ class _LogSetCardState extends State<LogSetCard> {
                         child: ElevatedButton(
                           onPressed: () {
                             final totalMs = (tempMin * 60 + tempSec) * 1000;
-                            Navigator.pop(context, totalMs);
+                            Navigator.pop(context, (ms: totalMs, isTarget: asksTarget));
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: brandPurple,
@@ -675,7 +709,7 @@ class _LogSetCardState extends State<LogSetCard> {
                             elevation: 0,
                           ),
                           child: Text(
-                            "Save",
+                            asksTarget ? "Set target" : "Save",
                             style: TextStyle(
                               color: colorScheme.onPrimary,
                               fontWeight: FontWeight.bold,
@@ -693,18 +727,20 @@ class _LogSetCardState extends State<LogSetCard> {
       },
     );
 
-    if (result != null) {
-      setState(() {
-        setData.durationMs = result;
-        setData.timeBeforeStartMs = result;
-        setData.isCompleted = result >= 1000;
-        _notifyChanges();
-      });
-    } else if (isRunningBefore) {
-      setData.startTimer(() {
-        if (mounted) setState(() {});
-      });
-    }
+    // The set may have been removed, or the card scrolled away, meanwhile.
+    if (result == null || !mounted || !_sets.contains(setData)) return;
+    setState(() {
+      setData.isPrefilled = false;
+      if (result.isTarget) {
+        setData.targetMs = result.ms;
+      } else {
+        setData.stopTimer();
+        setData.durationMs = result.ms;
+        setData.timeBeforeStartMs = result.ms;
+        setData.isCompleted = result.ms >= 1000;
+      }
+      _notifyChanges();
+    });
   }
 
   void _notifyChanges() {
@@ -715,6 +751,8 @@ class _LogSetCardState extends State<LogSetCard> {
           'reps': 0,
           'time': s.durationMs ~/ 1000,
           'isCompleted': s.isCompleted ? 1 : 0,
+          if (s.isPrefilled) 'isPrefilled': 1,
+          if (s.targetMs > 0) 'targetTime': s.targetMs ~/ 1000,
           // Epoch ms the stopwatch would have started from zero. Lets a
           // running timer keep going when this card is rebuilt (minimize /
           // maximize) or the workout is restored after the app was killed.
@@ -727,12 +765,14 @@ class _LogSetCardState extends State<LogSetCard> {
           'weight': 0,
           'reps': s.reps,
           'isCompleted': s.isCompleted ? 1 : 0,
+          if (s.isPrefilled) 'isPrefilled': 1,
         };
       } else {
         return <String, dynamic>{
           'weight': s.weight,
           'reps': s.reps,
           'isCompleted': s.isCompleted ? 1 : 0,
+          if (s.isPrefilled) 'isPrefilled': 1,
         };
       }
     }).toList();
@@ -748,18 +788,24 @@ class _LogSetCardState extends State<LogSetCard> {
       final log = _previousLogs[index];
       final setData = _sets[index];
       setState(() {
+        setData.isPrefilled = false;
         if (widget.variant == LogSetCardVariant.timed) {
           final seconds = log.time ?? log.weight.toInt();
-          setData.durationMs = seconds * 1000;
-          setData.timeBeforeStartMs = seconds * 1000;
-          setData.isCompleted = seconds > 0;
+          if (widget.showCheckmark) {
+            // Last time's result is something to aim for, not time done.
+            if (!setData.isCompleted) setData.targetMs = seconds * 1000;
+          } else {
+            setData.durationMs = seconds * 1000;
+            setData.timeBeforeStartMs = seconds * 1000;
+            setData.isCompleted = seconds > 0;
+          }
         } else if (widget.variant == LogSetCardVariant.bodyweight) {
           setData.reps = log.reps;
           setData.repsTextController.text = log.reps > 0 ? log.reps.toString() : '';
         } else {
-          setData.weight = log.weight.toInt();
+          setData.weight = log.weight;
           setData.reps = log.reps;
-          setData.weightTextController.text = log.weight > 0 ? log.weight.toInt().toString() : '';
+          setData.weightTextController.text = log.weight > 0 ? formatWeight(log.weight) : '';
           setData.repsTextController.text = log.reps > 0 ? log.reps.toString() : '';
         }
         _notifyChanges();
@@ -1222,14 +1268,14 @@ class _LogSetCardState extends State<LogSetCard> {
               if (index < _previousLogs.length) {
                 final log = _previousLogs[index];
                 if (widget.variant == LogSetCardVariant.timed) {
-                  final seconds = log.weight.toInt();
+                  final seconds = log.time ?? log.weight.toInt();
                   final min = (seconds ~/ 60).toString().padLeft(2, '0');
                   final sec = (seconds % 60).toString().padLeft(2, '0');
                   previousText = "$min:$sec";
                 } else if (widget.variant == LogSetCardVariant.bodyweight) {
                   previousText = "${log.reps}";
                 } else {
-                  previousText = "${log.weight.toInt()} × ${log.reps}";
+                  previousText = "${formatWeight(log.weight)} × ${log.reps}";
                 }
               }
 
@@ -1403,7 +1449,7 @@ class _LogSetCardState extends State<LogSetCard> {
               color: colorScheme.onSurface,
             ),
           ),
-          if (_isPR(setData))
+          if (_prRows().contains(index))
             Container(
               margin: EdgeInsets.only(top: 2),
               padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),
@@ -1537,13 +1583,13 @@ class _LogSetCardState extends State<LogSetCard> {
           child: TextField(
             controller: setData.weightTextController,
             focusNode: setData.weightFocusNode,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textAlign: TextAlign.center,
             textAlignVertical: TextAlignVertical.center,
             style: TextStyle(
               fontSize: ResponsiveHelper.sp(15),
               fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
             ),
             decoration: InputDecoration(
               filled: true,
@@ -1565,10 +1611,11 @@ class _LogSetCardState extends State<LogSetCard> {
                 ),
               ),
             ),
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [weightInputFormatter],
             onChanged: (val) {
               setState(() {
-                setData.weight = int.tryParse(val) ?? 0;
+                setData.isPrefilled = false;
+                setData.weight = parseWeight(val);
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
                 }
@@ -1589,7 +1636,7 @@ class _LogSetCardState extends State<LogSetCard> {
             style: TextStyle(
               fontSize: ResponsiveHelper.sp(15),
               fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
             ),
             decoration: InputDecoration(
               filled: true,
@@ -1614,6 +1661,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
+                setData.isPrefilled = false;
                 setData.reps = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1678,7 +1726,7 @@ class _LogSetCardState extends State<LogSetCard> {
             style: TextStyle(
               fontSize: ResponsiveHelper.sp(15),
               fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
             ),
             decoration: InputDecoration(
               filled: true,
@@ -1703,6 +1751,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
+                setData.isPrefilled = false;
                 setData.reps = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1735,6 +1784,7 @@ class _LogSetCardState extends State<LogSetCard> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final timeStr = setData.formatDuration();
+    final hasTarget = setData.targetMs > 0;
     final isRunning = setData.isRunning;
     final isCompleted = setData.isCompleted;
 
@@ -1776,14 +1826,32 @@ class _LogSetCardState extends State<LogSetCard> {
                   width: 1.5,
                 ),
               ),
-              child: Text(
-                timeStr,
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(15),
-                  fontWeight: FontWeight.bold,
-                  color: isRunning
-                      ? brandPurple
-                      : (timeStr == '—' ? colorScheme.onSurfaceVariant : colorScheme.onSurface),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
+                  TextSpan(
+                    // Not started: just the target, greyed out.
+                    text: timeStr == '—' && hasTarget ? setData.formatTarget() : timeStr,
+                    children: [
+                      if (timeStr != '—' && hasTarget)
+                        TextSpan(
+                          text: ' / ${setData.formatTarget()}',
+                          style: TextStyle(
+                            fontSize: ResponsiveHelper.sp(12),
+                            fontWeight: FontWeight.w500,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: ResponsiveHelper.sp(15),
+                    fontWeight: FontWeight.bold,
+                    color: isRunning
+                        ? brandPurple
+                        : (timeStr == '—' || setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface),
+                  ),
                 ),
               ),
             ),

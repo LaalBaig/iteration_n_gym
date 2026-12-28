@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
@@ -185,7 +186,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           exerciseId: Value(exercise.exerciseId),
           exerciseName: exercise.name,
           setNumber: i + 1,
-          weight: exercise.variant == LogSetCardVariant.weighted ? ((set['weight'] as int?) ?? 0).toDouble() : 0,
+          weight: exercise.variant == LogSetCardVariant.weighted ? setWeight(set) : 0,
           reps: timed ? 0 : (set['reps'] as int?) ?? 0,
           time: timed ? Value((set['time'] as int?) ?? 0) : const Value.absent(),
           notes: i == 0 && exercise.note.isNotEmpty ? Value(exercise.note) : const Value.absent(),

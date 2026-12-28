@@ -4,7 +4,6 @@ import 'package:gym_app_winter/utils/stats_utils.dart';
 
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
-import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/widgets/muscle_volume_heatmap.dart';
 import 'package:gym_app_winter/widgets/volume_trend_card.dart';
 import 'package:gym_app_winter/widgets/workout_summary_card.dart';
@@ -32,47 +31,41 @@ class _StatsTabState extends State<StatsTab> {
       stream: _stream,
       builder: (context, snapshot) {
         final logs = snapshot.data ?? [];
-        return ValueListenableBuilder<double?>(
-          // Rebuild when bodyweight changes in Profile: this tab stays mounted.
-          valueListenable: Bodyweight.kg,
-          builder: (context, bodyweightKg, _) {
-            return SingleChildScrollView(
-              padding: EdgeInsets.all(ResponsiveHelper.w(24.0)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Stats',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontSize: 32,
-                      color: colorScheme.onSurface,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(height: ResponsiveHelper.h(16)),
-                  if (snapshot.connectionState == ConnectionState.waiting && logs.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 48),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (logs.isEmpty)
-                    _buildNoData(colorScheme)
-                  else ...[
-                    _buildPeriodChips(colorScheme),
-                    SizedBox(height: ResponsiveHelper.h(20)),
-                    ..._buildCards(logs, bodyweightKg),
-                  ],
-                  SizedBox(height: ResponsiveHelper.h(120)),
-                ],
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(ResponsiveHelper.w(24.0)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Stats',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontSize: 32,
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            );
-          },
+              SizedBox(height: ResponsiveHelper.h(16)),
+              if (snapshot.connectionState == ConnectionState.waiting && logs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 48),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (logs.isEmpty)
+                _buildNoData(colorScheme)
+              else ...[
+                _buildPeriodChips(colorScheme),
+                SizedBox(height: ResponsiveHelper.h(20)),
+                ..._buildCards(logs),
+              ],
+              SizedBox(height: ResponsiveHelper.h(120)),
+            ],
+          ),
         );
       },
     );
   }
 
-  List<Widget> _buildCards(List<LogWithWorkoutAndExercise> allLogs, double? bodyweightKg) {
+  List<Widget> _buildCards(List<LogWithWorkoutAndExercise> allLogs) {
     final now = DateTime.now();
     final logs = logsInPeriod(allLogs, _period, now);
     final buckets = PeriodBuckets.forPeriod(_period, now, earliest: earliestLog(allLogs));
@@ -81,11 +74,11 @@ class _StatsTabState extends State<StatsTab> {
     final gap = SizedBox(height: ResponsiveHelper.h(24));
 
     return [
-      WorkoutSummaryCard(summary: summarize(logs, bodyweightKg), periodLabel: label),
+      WorkoutSummaryCard(summary: summarize(logs), periodLabel: label),
       gap,
-      VolumeTrendCard(labels: buckets.labels, values: volumeTrend(logs, buckets, bodyweightKg), periodLabel: label),
+      VolumeTrendCard(labels: buckets.labels, values: volumeTrend(logs, buckets), periodLabel: label),
       gap,
-      TopExercisesCard(ranked: topExercisesByVolume(logs, bodyweightKg), periodLabel: label),
+      TopExercisesCard(ranked: topExercisesByVolume(logs), periodLabel: label),
       gap,
       MuscleGroupFocusCard(categories: setsByCategory(logs), periodLabel: label),
       gap,

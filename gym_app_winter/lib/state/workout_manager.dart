@@ -1,16 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/datamodel/exercise.dart';
+import 'package:gym_app_winter/services/notification_service.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// What adding an exercise to the workout would change in the `Exercises`
 /// catalog. Deferred until the workout is saved and applied only for
@@ -87,8 +91,6 @@ class WorkoutManager extends ChangeNotifier {
   // Catalog changes for exercises added this session, keyed by exercise name.
   final Map<String, PendingCatalogEntry> _pendingCatalog = {};
 
-  double? _bodyweightKg;
-
   Timer? _draftSaveDebounce;
   AppLifecycleListener? _lifecycleListener;
 
@@ -132,9 +134,13 @@ class WorkoutManager extends ChangeNotifier {
   /// A set is saved when it holds valid values for its exercise type,
   /// ticked or not — the tick marks progress and starts the rest timer, but
   /// filled-in sets the user forgot to tick still count. Empty rows (or a
-  /// ticked set that was later cleared) never write zeros.
-  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) =>
-      _hasSetValues(exerciseName, set);
+  /// ticked set that was later cleared) never write zeros. Values a routine
+  /// filled in ('isPrefilled') are only a suggestion: they count once the set
+  /// is ticked, or edited (which clears the flag).
+  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) {
+    if (set['isPrefilled'] == 1 && set['isCompleted'] != 1) return false;
+    return _hasSetValues(exerciseName, set);
+  }
 
   bool _hasSetValues(String exerciseName, Map<String, dynamic> set) {
     final exercise = _activeExercises.where((e) => e.name == exerciseName).firstOrNull;
@@ -176,12 +182,12 @@ class WorkoutManager extends ChangeNotifier {
       for (var set in sets) {
         if (_isSetLogged(exerciseName, set)) {
           volume += calcSetVolume(
-            weight: ((set['weight'] as int?) ?? 0).toDouble(),
+            weight: setWeight(set),
             reps: (set['reps'] as int?) ?? 0,
             trackingType: exercise.trackingType,
             category: exercise.category,
             exerciseType: exercise.exerciseType,
-            bodyweightKg: _bodyweightKg,
+            bodyweightKg: Bodyweight.kg.value,
           );
         }
       }
@@ -218,6 +224,7 @@ class WorkoutManager extends ChangeNotifier {
   /// calls notifyListeners() directly since elapsed time derives from
   /// [_startTime] and needs no saving.
   void _changed() {
+    _armSetAlarm();
     _scheduleDraftSave();
     notifyListeners();
   }
@@ -252,6 +259,9 @@ class WorkoutManager extends ChangeNotifier {
     _draftSaveDebounce?.cancel();
     _draftSaveDebounce = null;
     WorkoutDraftStore().clear();
+    _armSetAlarm();
+    // Also cancels the scheduled "Rest over" notification.
+    if (RestTimerNotifier().isRunning) RestTimerNotifier().cancel();
     notifyListeners();
   }
 
@@ -322,6 +332,7 @@ class WorkoutManager extends ChangeNotifier {
     _isActive = true;
     _isMinimized = true;
     _beginSessionTimers();
+    _armSetAlarm();
     notifyListeners();
     return true;
   }
@@ -336,10 +347,6 @@ class WorkoutManager extends ChangeNotifier {
   }
 
   void _beginSessionTimers() {
-    SharedPreferences.getInstance().then((prefs) {
-      _bodyweightKg = prefs.getDouble('userBodyweightKg');
-    });
-
     _timer?.cancel();
     // Ticks only to repaint the duration display.
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -380,6 +387,115 @@ class WorkoutManager extends ChangeNotifier {
 
   List<Map<String, dynamic>>? getLogsForExercise(String exerciseName) {
     return _workoutLogs[exerciseName];
+  }
+
+  // Timed sets. A running set's map holds 'runningSinceMs' (epoch ms it would
+  // have started from zero) and optionally 'targetTime' (seconds). Stopping
+  // happens here, not in the card: cards scrolled off screen don't exist.
+
+  /// Bumped after running sets were stopped and their times stored, so cards
+  /// on screen can stop their own stopwatch display.
+  final ValueNotifier<int> setTimersStopped = ValueNotifier<int>(0);
+
+  /// Stops every running timed set and stores the time it reached. A running
+  /// set is otherwise stored with the time it had when started (0 s), and
+  /// would be dropped as empty on finish.
+  void stopSetTimers() {
+    if (_stopRunningSets((_) => true).isEmpty) return;
+    setTimersStopped.value++;
+    _changed();
+  }
+
+  /// Stops the running sets [where] matches and stores the time each reached,
+  /// at most its target. Returns the names of their exercises.
+  List<String> _stopRunningSets(bool Function(Map<String, dynamic> set) where) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final stopped = <String>[];
+    for (final name in _workoutLogs.keys.toList()) {
+      _workoutLogs[name] = _workoutLogs[name]!.map((set) {
+        final since = set['runningSinceMs'] as int?;
+        if (since == null || !where(set)) return set;
+        stopped.add(name);
+        var seconds = (now - since) ~/ 1000;
+        final target = (set['targetTime'] as int?) ?? 0;
+        if (target > 0 && seconds > target) seconds = target;
+        return {...set, 'time': seconds, 'isCompleted': seconds >= 1 ? 1 : 0}
+          ..remove('runningSinceMs');
+      }).toList();
+    }
+    return stopped;
+  }
+
+  Timer? _setAlarm;
+  int? _setAlarmAtMs;
+
+  /// When a running set reaches its target, or null without a target.
+  static int? _setDeadlineMs(Map<String, dynamic> set) {
+    final since = set['runningSinceMs'] as int?;
+    final target = (set['targetTime'] as int?) ?? 0;
+    return since == null || target <= 0 ? null : since + target * 1000;
+  }
+
+  /// Points the alarm (and the OS notification that covers a suspended app)
+  /// at the next set to reach its target. Called on every change.
+  void _armSetAlarm() {
+    int? next;
+    for (final set in _workoutLogs.values.expand((sets) => sets)) {
+      final at = _setDeadlineMs(set);
+      if (at != null && (next == null || at < next)) next = at;
+    }
+    if (next == _setAlarmAtMs) return;
+    _setAlarmAtMs = next;
+    _setAlarm?.cancel();
+    _setAlarm = null;
+    if (next == null) {
+      NotificationService().cancelSetComplete().catchError((e) {
+        debugPrint('Cancelling set notification failed: $e');
+      });
+      return;
+    }
+    final at = DateTime.fromMillisecondsSinceEpoch(next);
+    final wait = at.difference(DateTime.now());
+    _setAlarm = Timer(wait.isNegative ? Duration.zero : wait, _onSetAlarm);
+    if (!wait.isNegative) {
+      NotificationService().scheduleSetComplete(at).catchError((e) {
+        debugPrint('Scheduling set notification failed: $e');
+      });
+    }
+  }
+
+  /// A running set reached its target: store exactly the target time, alert,
+  /// and in a live workout start the rest timer.
+  void _onSetAlarm() {
+    final deadline = _setAlarmAtMs;
+    _setAlarmAtMs = null;
+    if (deadline == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final finished = _stopRunningSets((set) => (_setDeadlineMs(set) ?? now + 1) <= now);
+    if (finished.isEmpty) {
+      _armSetAlarm(); // fired a moment early
+      return;
+    }
+
+    // iOS suspends timers with the screen off, so this can run late. The
+    // scheduled notification has alerted by then; don't do it again.
+    final lateMs = now - deadline;
+    final inBackground = defaultTargetPlatform == TargetPlatform.iOS &&
+        (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) != AppLifecycleState.resumed;
+    if (lateMs <= 2000 && !inBackground) {
+      HapticFeedback.vibrate();
+      NotificationService().playSetComplete().catchError((e) {
+        debugPrint('Set complete sound failed: $e');
+      });
+    }
+
+    // Rest began when the set ended, even if we only find out now.
+    if (_isActive && _activeExercises.any((e) => finished.contains(e.name))) {
+      final rest = RestTimerNotifier.defaultSeconds - lateMs ~/ 1000;
+      if (rest > 0) RestTimerNotifier().start(seconds: rest);
+    }
+    setTimersStopped.value++;
+    _changed();
   }
 
   void setNoteForExercise(String exerciseName, String note) {
@@ -469,6 +585,7 @@ class WorkoutManager extends ChangeNotifier {
     DateTime? customEndTime,
     String? description,
   }) async {
+    stopSetTimers();
     final workoutId = DateTime.now().millisecondsSinceEpoch.toString();
     final db = DatabaseService().db;
     
@@ -483,6 +600,7 @@ class WorkoutManager extends ChangeNotifier {
         endTime: Value(end),
         isStandalone: const Value(false),
         description: Value(description),
+        bodyweightKg: Value(Bodyweight.kg.value),
       ),
     );
 
@@ -513,7 +631,7 @@ class WorkoutManager extends ChangeNotifier {
             exerciseId: Value(exerciseId),
             exerciseName: exerciseName,
             setNumber: i + 1,
-            weight: ((completedSets[i]['weight'] as int?) ?? 0).toDouble(),
+            weight: setWeight(completedSets[i]),
             reps: (completedSets[i]['reps'] as int?) ?? 0,
             time: completedSets[i].containsKey('time') ? Value(completedSets[i]['time'] as int?) : const Value.absent(),
             notes: i == 0 ? Value(exerciseNote?.isNotEmpty == true ? exerciseNote : null) : const Value.absent(),

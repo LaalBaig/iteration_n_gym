@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/utils/pr_utils.dart';
 import 'package:gym_app_winter/widgets/exercise_note_tile.dart';
 import 'package:gym_app_winter/widgets/history_tile.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
@@ -12,7 +14,7 @@ import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/widgets/rest_timer_button.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
 
 class ExercisePage extends StatefulWidget {
   const ExercisePage({super.key, required this.exerciseName});
@@ -24,19 +26,11 @@ class ExercisePage extends StatefulWidget {
 
 class _ExercisePageState extends State<ExercisePage> {
   Exercise? _exercise;
-  double? _bodyweightKg;
 
   @override
   void initState() {
     super.initState();
     _loadExercise();
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted) {
-        setState(() {
-          _bodyweightKg = prefs.getDouble('userBodyweightKg');
-        });
-      }
-    });
   }
 
   void _loadExercise() async {
@@ -84,30 +78,7 @@ class _ExercisePageState extends State<ExercisePage> {
             builder: (context, snapshot) {
               final logs = snapshot.data ?? [];
               
-              // Compute all-time maxes for history PR badges
-              Map<int, int> repMaxes = {};
-              int maxBodyweightReps = 0;
-              int maxTimeSeconds = 0;
-              
-              for (var log in logs) {
-                if (variant == LogSetCardVariant.weighted) {
-                  if (log.log.reps > 0 && log.log.weight > 0) {
-                    int currentMax = repMaxes[log.log.reps] ?? 0;
-                    if (log.log.weight.toInt() > currentMax) {
-                      repMaxes[log.log.reps] = log.log.weight.toInt();
-                    }
-                  }
-                } else if (variant == LogSetCardVariant.bodyweight) {
-                  if (log.log.reps > maxBodyweightReps) {
-                    maxBodyweightReps = log.log.reps;
-                  }
-                } else if (variant == LogSetCardVariant.timed) {
-                  final logTime = log.log.time ?? log.log.weight.toInt();
-                  if (logTime > maxTimeSeconds) {
-                    maxTimeSeconds = logTime;
-                  }
-                }
-              }
+              final prIds = prLogIds(logs, variant);
 
               // Group logs by workoutId
               final Map<String, List<ExerciseLogWithWorkout>> groupedLogs = {};
@@ -123,32 +94,16 @@ class _ExercisePageState extends State<ExercisePage> {
                   orElse: () => entry.value.first,
                 );
                 return HistoryTile(
-                  setData: entry.value.map((e) {
-                    int isPR = 0;
-                    if (variant == LogSetCardVariant.weighted) {
-                      if (e.log.reps > 0 && e.log.weight.toInt() == repMaxes[e.log.reps]) {
-                        isPR = 1;
-                      }
-                    } else if (variant == LogSetCardVariant.bodyweight) {
-                      if (e.log.reps > 0 && e.log.reps == maxBodyweightReps) {
-                        isPR = 1;
-                      }
-                    } else if (variant == LogSetCardVariant.timed) {
-                      final logTime = e.log.time ?? e.log.weight.toInt();
-                      if (logTime > 0 && logTime == maxTimeSeconds) {
-                        isPR = 1;
-                      }
-                    }
-                    return {
-                      'weight': e.log.weight.toInt(),
-                      'reps': e.log.reps,
-                      'time': e.log.time ?? e.log.weight.toInt(),
-                      'isPR': isPR,
-                    };
+                  setData: entry.value.map((e) => {
+                    'weight': e.log.weight,
+                    'reps': e.log.reps,
+                    'time': e.log.time ?? e.log.weight.toInt(),
+                    'isPR': prIds.contains(e.log.id) ? 1 : 0,
                   }).toList(),
                   variant: variant,
                   workoutId: entry.key,
                   date: workout.startTime,
+                  bodyweightKg: workout.bodyweightKg,
                   isWorkout: !workout.isStandalone,
                   note: set1.log.notes,
                 );
@@ -214,6 +169,7 @@ class _ExercisePageState extends State<ExercisePage> {
                           startTime: DateTime.now(),
                           endTime: Value(DateTime.now()),
                           isStandalone: const Value(true),
+                          bodyweightKg: Value(Bodyweight.kg.value),
                         ),
                       );
 
@@ -225,7 +181,7 @@ class _ExercisePageState extends State<ExercisePage> {
                             exerciseId: Value(_exercise?.id),
                             exerciseName: widget.exerciseName,
                             setNumber: i + 1,
-                            weight: ((setData[i]['weight'] as int?) ?? 0).toDouble(),
+                            weight: setWeight(setData[i]),
                             reps: (setData[i]['reps'] as int?) ?? 0,
                             time: setData[i].containsKey('time') ? Value(setData[i]['time'] as int?) : const Value.absent(),
                           ),
@@ -255,7 +211,6 @@ class _ExercisePageState extends State<ExercisePage> {
                   ProgressChart(
                     history: history,
                     variant: variant,
-                    bodyweightKg: _bodyweightKg,
                     initialMetric: variant == LogSetCardVariant.timed
                         ? 'Time'
                         : variant == LogSetCardVariant.bodyweight

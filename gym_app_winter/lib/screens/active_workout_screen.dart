@@ -256,11 +256,12 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                         onPressed: () async {
                           final manager = WorkoutManager();
                           FocusScope.of(context).unfocus();
+                          manager.stopSetTimers();
                           if (manager.completedSetsCount == 0) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  "Nothing to save yet. Log a set first.",
+                                  "Nothing to save yet. Tick or fill in a set first.",
                                 ),
                                 behavior: SnackBarBehavior.floating,
                               ),

@@ -38,6 +38,14 @@ void main() async {
     debugPrint('Exercise metadata backfill failed: $e');
   });
 
+  // Workouts from before v14 have no bodyweight of their own yet.
+  final bodyweightKg = Bodyweight.kg.value;
+  if (bodyweightKg != null) {
+    DatabaseService().db.fillMissingBodyweight(bodyweightKg).catchError((e) {
+      debugPrint('Filling in past bodyweight failed: $e');
+    });
+  }
+
   // Repairs "last logged" dates left stale by workouts deleted before this
   // was kept in sync.
   DatabaseService().db.refreshLastLogs().catchError((e) {
@@ -178,7 +186,7 @@ class _MyAppState extends State<MyApp> {
           data: mediaQueryData.copyWith(textScaler: clampedTextScaler),
           child: Stack(
             children: [
-              if (child != null) child,
+              ?child,
               Align(
                 alignment: Alignment.bottomCenter,
                 child: MinimizedWorkoutBar(),

@@ -12,6 +12,8 @@ import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
 import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 // Workouts Tab Content
 class WorkoutsTab extends StatefulWidget {
@@ -123,6 +125,14 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
                 },
               ),
               ListTile(
+                leading: Icon(Icons.edit_outlined, color: colorScheme.primary),
+                title: Text("Edit Routine", style: TextStyle(fontWeight: FontWeight.bold)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  context.push('/create_routine', extra: routine);
+                },
+              ),
+              ListTile(
                 leading: Icon(Icons.delete_outline, color: Colors.red),
                 title: Text("Delete Routine", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
                 onTap: () async {
@@ -185,11 +195,30 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
       if (re.sets != null && re.sets!.isNotEmpty) {
         try {
           final List<dynamic> parsedSets = jsonDecode(re.sets!);
+          final isTimed = variantFor(
+                trackingType: re.trackingType,
+                exerciseType: re.exerciseType,
+                category: re.category,
+              ) ==
+              LogSetCardVariant.timed;
           final List<Map<String, dynamic>> mappedSets = parsedSets.map<Map<String, dynamic>>((s) {
+            if (isTimed) {
+              // The routine's time is what to aim for, not time already done.
+              // Older routines kept the seconds in `weight`.
+              final target = ((s['time'] ?? s['weight'] ?? 0) as num).toInt();
+              return {
+                'weight': 0,
+                'reps': 0,
+                'time': 0,
+                'isCompleted': 0,
+                if (target > 0) 'targetTime': target,
+              };
+            }
             return {
-              'weight': (s['weight'] as num).toInt(),
+              'weight': s['weight'] as num,
               'reps': (s['reps'] as num).toInt(),
               'isCompleted': 0,
+              'isPrefilled': 1,
               'note': '',
             };
           }).toList();
