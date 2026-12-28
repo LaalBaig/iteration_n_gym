@@ -45,6 +45,10 @@ class Workouts extends Table {
   DateTimeColumn get endTime => dateTime().nullable()();
   BoolColumn get isStandalone => boolean().withDefault(const Constant(false))();
   TextColumn get description => text().nullable()();
+  /// The user's bodyweight when this workout was logged. Volume for
+  /// bodyweight exercises uses this, so changing the weight in Profile never
+  /// rewrites history. Null while no bodyweight has ever been entered.
+  RealColumn get bodyweightKg => real().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -111,7 +115,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -228,6 +232,13 @@ class AppDatabase extends _$AppDatabase {
               )
               WHERE exercise_id IS NULL
             ''');
+          }
+          if (from < 14) {
+            // Re-runnable, as above. The values come from the app's prefs, so
+            // main() fills them in through fillMissingBodyweight().
+            if (!await _hasColumn('workouts', 'bodyweight_kg')) {
+              await m.addColumn(workouts, workouts.bodyweightKg);
+            }
           }
           await _createIndexes();
         },
@@ -437,6 +448,12 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<Workout>> watchAllWorkouts() =>
       (select(workouts)..where((t) => t.isStandalone.equals(false))..orderBy([(t) => OrderingTerm.desc(t.startTime)])).watch();
   Future<int> insertWorkout(WorkoutsCompanion entry) => into(workouts).insert(entry);
+
+  /// Gives workouts that have no recorded bodyweight [kg], the best estimate
+  /// there is. Workouts that already have one are never changed.
+  Future<void> fillMissingBodyweight(double kg) =>
+      (update(workouts)..where((t) => t.bodyweightKg.isNull())).write(WorkoutsCompanion(bodyweightKg: Value(kg)));
+
   Future<Workout?> getWorkoutById(String workoutId) =>
       (select(workouts)..where((t) => t.id.equals(workoutId))).getSingleOrNull();
   Future<void> deleteWorkout(String workoutId) async {

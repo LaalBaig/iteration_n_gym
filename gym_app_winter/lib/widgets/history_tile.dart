@@ -16,6 +16,7 @@ class HistoryTile extends StatelessWidget {
     this.date,
     this.isWorkout = false,
     this.note,
+    this.bodyweightKg,
   });
 
   final List<Map<String, dynamic>> setData;
@@ -24,6 +25,9 @@ class HistoryTile extends StatelessWidget {
   final DateTime? date;
   final bool isWorkout;
   final String? note;
+
+  /// The user's bodyweight at that workout; [ProgressChart] uses it for volume.
+  final double? bodyweightKg;
 
   @override
   Widget build(BuildContext context) {

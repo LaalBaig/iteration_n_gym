@@ -190,6 +190,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
               'weight': (s['weight'] as num).toInt(),
               'reps': (s['reps'] as num).toInt(),
               'isCompleted': 0,
+              'isPrefilled': 1,
               'note': '',
             };
           }).toList();

@@ -28,7 +28,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 ## Architecture in one breath
 
 - `lib/state/workout_manager.dart` — singleton `ChangeNotifier`, the brain of an active workout (start / log / minimize / finish → batch-writes to DB). Most workout-logic changes go here.
-- `lib/database/database.dart` — Drift schema (currently **v13**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
+- `lib/database/database.dart` — Drift schema (currently **v14**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
 - `lib/navigation/app_router.dart` — every route. New screen = file in `lib/screens/` + route here.
 - Screens read the DB directly via `StreamBuilder`/`FutureBuilder`; live session data comes from `WorkoutManager`.
 - User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and the name via `DisplayName.set()`, then listen to `.kg` / `.value`. Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
@@ -37,7 +37,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 
 - **Colours:** use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension (defined in `main.dart`). Every UI change must look right in **both light and dark mode** (dark is OLED black).
 - **Sizing:** use `ResponsiveHelper` (`.w()`, `.h()`, `.sp()`) — design base is 390×844. It's safe to call without `init()` (returns identity), so widget tests can pump leaf widgets directly. But that means tests lay out at 390×844 even when the view is SE-sized; overflow tests must also set `ResponsiveHelper.screenWidth/Height` to 320×568 (see `stats_tab_test.dart`), since `h()` shrinks faster than `sp()` there.
-- **Volume:** always compute via `calcSetVolume()` in `lib/utils/volume_utils.dart` — bodyweight exercises add the user's bodyweight. Raw `reps * weight` is a known past bug.
+- **Volume:** always compute via `calcSetVolume()` in `lib/utils/volume_utils.dart` — bodyweight exercises add the user's bodyweight. Raw `reps * weight` is a known past bug. For saved workouts pass the workout's own `Workouts.bodyweightKg` (v14), never the current `Bodyweight.kg`; set that column when inserting a workout.
 - **Exercise variants:** weighted / bodyweight / timed (`LogSetCardVariant`). Features touching sets usually need a branch for each — check all three.
 - **Set data maps** are `Map<String, dynamic>` (they carry notes), not `Map<String, int>`.
 - **Schema change:** edit tables → bump `schemaVersion` → add a migration step in `onUpgrade` → run build_runner → update the schema table in PROJECT_STATE.md.
@@ -65,7 +65,7 @@ Traps:
 - `ExerciseLogs` link to exercises by **`exerciseId`** (v13; nullable, not a declared FK). Always set it when inserting logs. `exerciseName` is only a display snapshot. Permanent delete nulls the id and relabels logs `"[Name] (Deleted)"` (`_detachLogs`). Routes still pass names; resolve with `resolveExerciseId()`.
 - Exercise visibility uses two flags: `isDeleted` + `isTracked`. "Recently Deleted" = `isDeleted && isTracked`; `isDeleted && !isTracked` is a hidden limbo state. Get this wrong and duplicate-name checks misfire.
 - Timed sets: only mark `isCompleted` when duration ≥ 1000 ms, or zero-length sets leak into the DB.
-- A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16).
+- A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16). Exception: values a routine filled in (`isPrefilled: 1` in the set map) are a greyed-out suggestion and count only once ticked or edited (user decision, session 22).
 - Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
 - Widget tests that touch the DB: use `AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true))` and do DB work inside `tester.runAsync`, or `db.close()` hangs the test forever.
 - Migration steps must be safe to re-run. drift_sqflite runs `onUpgrade` without a transaction and writes `user_version` only after the whole open succeeds, so an interrupted first launch leaves new columns in place under the old version. A bare `addColumn` then throws on every launch and the DB never opens. Guard with `_hasColumn()`, and keep backfills from overwriting data (see the v13 step).

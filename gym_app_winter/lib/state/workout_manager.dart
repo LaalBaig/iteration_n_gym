@@ -7,10 +7,11 @@ import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// What adding an exercise to the workout would change in the `Exercises`
 /// catalog. Deferred until the workout is saved and applied only for
@@ -87,8 +88,6 @@ class WorkoutManager extends ChangeNotifier {
   // Catalog changes for exercises added this session, keyed by exercise name.
   final Map<String, PendingCatalogEntry> _pendingCatalog = {};
 
-  double? _bodyweightKg;
-
   Timer? _draftSaveDebounce;
   AppLifecycleListener? _lifecycleListener;
 
@@ -132,9 +131,13 @@ class WorkoutManager extends ChangeNotifier {
   /// A set is saved when it holds valid values for its exercise type,
   /// ticked or not — the tick marks progress and starts the rest timer, but
   /// filled-in sets the user forgot to tick still count. Empty rows (or a
-  /// ticked set that was later cleared) never write zeros.
-  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) =>
-      _hasSetValues(exerciseName, set);
+  /// ticked set that was later cleared) never write zeros. Values a routine
+  /// filled in ('isPrefilled') are only a suggestion: they count once the set
+  /// is ticked, or edited (which clears the flag).
+  bool _isSetLogged(String exerciseName, Map<String, dynamic> set) {
+    if (set['isPrefilled'] == 1 && set['isCompleted'] != 1) return false;
+    return _hasSetValues(exerciseName, set);
+  }
 
   bool _hasSetValues(String exerciseName, Map<String, dynamic> set) {
     final exercise = _activeExercises.where((e) => e.name == exerciseName).firstOrNull;
@@ -181,7 +184,7 @@ class WorkoutManager extends ChangeNotifier {
             trackingType: exercise.trackingType,
             category: exercise.category,
             exerciseType: exercise.exerciseType,
-            bodyweightKg: _bodyweightKg,
+            bodyweightKg: Bodyweight.kg.value,
           );
         }
       }
@@ -252,6 +255,8 @@ class WorkoutManager extends ChangeNotifier {
     _draftSaveDebounce?.cancel();
     _draftSaveDebounce = null;
     WorkoutDraftStore().clear();
+    // Also cancels the scheduled "Rest over" notification.
+    if (RestTimerNotifier().isRunning) RestTimerNotifier().cancel();
     notifyListeners();
   }
 
@@ -336,10 +341,6 @@ class WorkoutManager extends ChangeNotifier {
   }
 
   void _beginSessionTimers() {
-    SharedPreferences.getInstance().then((prefs) {
-      _bodyweightKg = prefs.getDouble('userBodyweightKg');
-    });
-
     _timer?.cancel();
     // Ticks only to repaint the duration display.
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -380,6 +381,32 @@ class WorkoutManager extends ChangeNotifier {
 
   List<Map<String, dynamic>>? getLogsForExercise(String exerciseName) {
     return _workoutLogs[exerciseName];
+  }
+
+  /// Bumped after [stopSetTimers] stored the times, so cards on screen can
+  /// stop their own stopwatch. Cards scrolled off screen don't exist, which is
+  /// why the stopping itself happens here.
+  final ValueNotifier<int> setTimersStopped = ValueNotifier<int>(0);
+
+  /// Stops every running timed set and stores the time it reached. A running
+  /// set is otherwise stored with the time it had when started (0 s), and
+  /// would be dropped as empty on finish.
+  void stopSetTimers() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var stopped = false;
+    for (final name in _workoutLogs.keys.toList()) {
+      _workoutLogs[name] = _workoutLogs[name]!.map((set) {
+        final since = set['runningSinceMs'] as int?;
+        if (since == null) return set;
+        stopped = true;
+        final seconds = (now - since) ~/ 1000;
+        return {...set, 'time': seconds, 'isCompleted': seconds >= 1 ? 1 : 0}
+          ..remove('runningSinceMs');
+      }).toList();
+    }
+    if (!stopped) return;
+    setTimersStopped.value++;
+    _changed();
   }
 
   void setNoteForExercise(String exerciseName, String note) {
@@ -469,6 +496,7 @@ class WorkoutManager extends ChangeNotifier {
     DateTime? customEndTime,
     String? description,
   }) async {
+    stopSetTimers();
     final workoutId = DateTime.now().millisecondsSinceEpoch.toString();
     final db = DatabaseService().db;
     
@@ -483,6 +511,7 @@ class WorkoutManager extends ChangeNotifier {
         endTime: Value(end),
         isStandalone: const Value(false),
         description: Value(description),
+        bodyweightKg: Value(Bodyweight.kg.value),
       ),
     );
 

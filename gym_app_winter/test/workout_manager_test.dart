@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -234,6 +235,47 @@ void main() {
         {'weight': 0, 'reps': 0, 'isCompleted': 1},
       ]);
       expect(manager.completedExerciseNames, isEmpty);
+    });
+
+    test('untouched routine values count only once ticked', () {
+      manager.addLogsForExercise('Bench Press', [
+        {'weight': 60, 'reps': 8, 'isCompleted': 0, 'isPrefilled': 1},
+      ]);
+      expect(manager.completedSetsCount, 0);
+      expect(manager.completedExerciseNames, isEmpty);
+      expect(manager.totalVolume, 0);
+
+      manager.addLogsForExercise('Bench Press', [
+        {'weight': 60, 'reps': 8, 'isCompleted': 1, 'isPrefilled': 1},
+      ]);
+      expect(manager.completedSetsCount, 1);
+    });
+
+    test('stopSetTimers stores the time a running set reached', () {
+      manager.addExercise(Exercise(
+        id: 'ex_plank', name: 'Plank', lastLog: '', category: 'Core', trackingType: 'Time Based',
+      ));
+      manager.addLogsForExercise('Plank', [
+        {
+          'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0,
+          'runningSinceMs': DateTime.now().millisecondsSinceEpoch - 45000,
+        },
+      ]);
+      expect(manager.completedSetsCount, 0);
+
+      manager.stopSetTimers();
+
+      final set = manager.getLogsForExercise('Plank')!.single;
+      expect(set['time'], inInclusiveRange(45, 46));
+      expect(set['isCompleted'], 1);
+      expect(set.containsKey('runningSinceMs'), isFalse);
+      expect(manager.completedSetsCount, 1);
+    });
+
+    test('ending a workout cancels the rest timer', () async {
+      RestTimerNotifier().start();
+      await manager.discardWorkout();
+      expect(RestTimerNotifier().isRunning, isFalse);
     });
 
     test('setStartTime moves the start and clamps future times to now', () {

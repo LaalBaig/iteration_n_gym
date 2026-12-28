@@ -12,7 +12,7 @@ import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:gym_app_winter/widgets/rest_timer_button.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
 
 class ExercisePage extends StatefulWidget {
   const ExercisePage({super.key, required this.exerciseName});
@@ -24,19 +24,11 @@ class ExercisePage extends StatefulWidget {
 
 class _ExercisePageState extends State<ExercisePage> {
   Exercise? _exercise;
-  double? _bodyweightKg;
 
   @override
   void initState() {
     super.initState();
     _loadExercise();
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted) {
-        setState(() {
-          _bodyweightKg = prefs.getDouble('userBodyweightKg');
-        });
-      }
-    });
   }
 
   void _loadExercise() async {
@@ -149,6 +141,7 @@ class _ExercisePageState extends State<ExercisePage> {
                   variant: variant,
                   workoutId: entry.key,
                   date: workout.startTime,
+                  bodyweightKg: workout.bodyweightKg,
                   isWorkout: !workout.isStandalone,
                   note: set1.log.notes,
                 );
@@ -214,6 +207,7 @@ class _ExercisePageState extends State<ExercisePage> {
                           startTime: DateTime.now(),
                           endTime: Value(DateTime.now()),
                           isStandalone: const Value(true),
+                          bodyweightKg: Value(Bodyweight.kg.value),
                         ),
                       );
 
@@ -255,7 +249,6 @@ class _ExercisePageState extends State<ExercisePage> {
                   ProgressChart(
                     history: history,
                     variant: variant,
-                    bodyweightKg: _bodyweightKg,
                     initialMetric: variant == LogSetCardVariant.timed
                         ? 'Time'
                         : variant == LogSetCardVariant.bodyweight

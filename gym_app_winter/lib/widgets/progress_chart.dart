@@ -11,14 +11,12 @@ class ProgressChart extends StatefulWidget {
   final List<HistoryTile> history;
   final String initialMetric;
   final LogSetCardVariant variant;
-  final double? bodyweightKg;
 
   const ProgressChart({
     super.key,
     required this.history,
     this.initialMetric = 'Volume',
     this.variant = LogSetCardVariant.weighted,
-    this.bodyweightKg,
   });
 
   @override
@@ -97,7 +95,7 @@ class _ProgressChartState extends State<ProgressChart> {
                trackingType: widget.variant == LogSetCardVariant.timed ? 'timed' : null,
                category: widget.variant == LogSetCardVariant.bodyweight ? 'bodyweight' : '',
                exerciseType: widget.variant == LogSetCardVariant.bodyweight ? 'bodyweight' : null,
-               bodyweightKg: widget.bodyweightKg,
+               bodyweightKg: orderedHistory[i].bodyweightKg,
              );
            }
         } else if (_selectedMetric == 'Max Weight') {

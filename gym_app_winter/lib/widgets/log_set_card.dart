@@ -71,6 +71,12 @@ class _SetData {
   int weight;
   int reps;
   bool isCompleted;
+
+  /// Values copied in from a routine and not yet touched: shown greyed out,
+  /// and not saved unless the set is ticked. Any edit clears it.
+  bool isPrefilled = false;
+  bool get isSuggestion => isPrefilled && !isCompleted;
+
   final TextEditingController weightTextController;
   final TextEditingController repsTextController;
   final FocusNode weightFocusNode;
@@ -151,7 +157,7 @@ class _LogSetCardState extends State<LogSetCard> {
   String? _lastNote;
   final TextEditingController _noteController = TextEditingController();
 
-  Map<int, int> _repMaxes = {};
+  final Map<int, int> _repMaxes = {};
   int _maxBodyweightReps = 0;
   int _maxTimeSeconds = 0;
 
@@ -188,7 +194,10 @@ class _LogSetCardState extends State<LogSetCard> {
       });
     }
     _loadPreviousLogs();
-    
+    if (_isLiveWorkout) {
+      WorkoutManager().setTimersStopped.addListener(_onSetTimersStopped);
+    }
+
     if (widget.onChanged == null) {
       _exerciseNote = WorkoutManager().getNoteForExercise(widget.exerciseName);
       _loadLastNote();
@@ -222,6 +231,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
           final setData = _createSetData(weight: w, reps: r);
           setData.isCompleted = completed;
+          setData.isPrefilled = (setMap['isPrefilled'] as int?) == 1;
           if (widget.variant == LogSetCardVariant.timed) {
             int w = (setMap['time'] as int?) ?? (setMap['weight'] as int?) ?? 0;
             setData.durationMs = w * 1000;
@@ -269,8 +279,28 @@ class _LogSetCardState extends State<LogSetCard> {
     }
   }
 
+  /// The manager stopped every running set timer (Finish was pressed) and
+  /// already stored the times; show the same values here.
+  void _onSetTimersStopped() {
+    if (!mounted || !_sets.any((s) => s.isRunning)) return;
+    final stored = WorkoutManager().getLogsForExercise(widget.exerciseName);
+    setState(() {
+      for (var i = 0; i < _sets.length; i++) {
+        final set = _sets[i];
+        if (!set.isRunning) continue;
+        set.stopTimer();
+        if (stored == null || i >= stored.length) continue;
+        final ms = ((stored[i]['time'] as int?) ?? 0) * 1000;
+        set.durationMs = ms;
+        set.timeBeforeStartMs = ms;
+        set.isCompleted = stored[i]['isCompleted'] == 1;
+      }
+    });
+  }
+
   @override
   void dispose() {
+    WorkoutManager().setTimersStopped.removeListener(_onSetTimersStopped);
     for (var set in _sets) {
       set.dispose();
     }
@@ -346,6 +376,7 @@ class _LogSetCardState extends State<LogSetCard> {
   }
 
   bool _isPR(_SetData setData) {
+    if (setData.isSuggestion) return false;
     if (widget.variant == LogSetCardVariant.weighted) {
       if (setData.reps > 0 && setData.weight > 0) {
         int previousMax = _repMaxes[setData.reps] ?? 0;
@@ -378,6 +409,8 @@ class _LogSetCardState extends State<LogSetCard> {
       }
       
       final newSet = _createSetData(weight: initialWeight, reps: initialReps);
+      // A copy of an untouched suggestion is still only a suggestion.
+      newSet.isPrefilled = _sets.isNotEmpty && _sets.last.isSuggestion;
       newSet.weightFocusNode.addListener(() => setState(() {}));
       newSet.repsFocusNode.addListener(() => setState(() {}));
       _sets.add(newSet);
@@ -427,6 +460,7 @@ class _LogSetCardState extends State<LogSetCard> {
             _sets[i].isCompleted = _sets[i].durationMs >= 1000;
           }
         }
+        setData.isPrefilled = false;
         setData.startTimer(() {
           if (mounted) setState(() {});
         });
@@ -695,6 +729,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
     if (result != null) {
       setState(() {
+        setData.isPrefilled = false;
         setData.durationMs = result;
         setData.timeBeforeStartMs = result;
         setData.isCompleted = result >= 1000;
@@ -715,6 +750,7 @@ class _LogSetCardState extends State<LogSetCard> {
           'reps': 0,
           'time': s.durationMs ~/ 1000,
           'isCompleted': s.isCompleted ? 1 : 0,
+          if (s.isPrefilled) 'isPrefilled': 1,
           // Epoch ms the stopwatch would have started from zero. Lets a
           // running timer keep going when this card is rebuilt (minimize /
           // maximize) or the workout is restored after the app was killed.
@@ -727,12 +763,14 @@ class _LogSetCardState extends State<LogSetCard> {
           'weight': 0,
           'reps': s.reps,
           'isCompleted': s.isCompleted ? 1 : 0,
+          if (s.isPrefilled) 'isPrefilled': 1,
         };
       } else {
         return <String, dynamic>{
           'weight': s.weight,
           'reps': s.reps,
           'isCompleted': s.isCompleted ? 1 : 0,
+          if (s.isPrefilled) 'isPrefilled': 1,
         };
       }
     }).toList();
@@ -748,6 +786,7 @@ class _LogSetCardState extends State<LogSetCard> {
       final log = _previousLogs[index];
       final setData = _sets[index];
       setState(() {
+        setData.isPrefilled = false;
         if (widget.variant == LogSetCardVariant.timed) {
           final seconds = log.time ?? log.weight.toInt();
           setData.durationMs = seconds * 1000;
@@ -1543,7 +1582,7 @@ class _LogSetCardState extends State<LogSetCard> {
             style: TextStyle(
               fontSize: ResponsiveHelper.sp(15),
               fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
             ),
             decoration: InputDecoration(
               filled: true,
@@ -1568,6 +1607,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
+                setData.isPrefilled = false;
                 setData.weight = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1589,7 +1629,7 @@ class _LogSetCardState extends State<LogSetCard> {
             style: TextStyle(
               fontSize: ResponsiveHelper.sp(15),
               fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
             ),
             decoration: InputDecoration(
               filled: true,
@@ -1614,6 +1654,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
+                setData.isPrefilled = false;
                 setData.reps = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1678,7 +1719,7 @@ class _LogSetCardState extends State<LogSetCard> {
             style: TextStyle(
               fontSize: ResponsiveHelper.sp(15),
               fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
             ),
             decoration: InputDecoration(
               filled: true,
@@ -1703,6 +1744,7 @@ class _LogSetCardState extends State<LogSetCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (val) {
               setState(() {
+                setData.isPrefilled = false;
                 setData.reps = int.tryParse(val) ?? 0;
                 if (val.trim().isEmpty) {
                   setData.isCompleted = false;
@@ -1783,7 +1825,7 @@ class _LogSetCardState extends State<LogSetCard> {
                   fontWeight: FontWeight.bold,
                   color: isRunning
                       ? brandPurple
-                      : (timeStr == '—' ? colorScheme.onSurfaceVariant : colorScheme.onSurface),
+                      : (timeStr == '—' || setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface),
                 ),
               ),
             ),

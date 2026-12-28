@@ -14,11 +14,12 @@ LogWithWorkoutAndExercise _set(
   String? exerciseType,
   String? trackingType,
   String? workoutId,
+  double? bodyweightKg,
 }) {
   _id++;
   return LogWithWorkoutAndExercise(
     log: ExerciseLog(id: _id, workoutId: workoutId ?? 'w$_id', exerciseName: name, setNumber: 1, weight: weight, reps: reps, time: time),
-    workout: Workout(id: workoutId ?? 'w$_id', startTime: at, isStandalone: false),
+    workout: Workout(id: workoutId ?? 'w$_id', startTime: at, isStandalone: false, bodyweightKg: bodyweightKg),
     exercise: Exercise(
       id: name,
       name: name,
@@ -62,11 +63,11 @@ void main() {
       _set('Bench', 'Chest', at: now, weight: 80, reps: 5, workoutId: 'a'), // 400 kg
       _set('Running', 'Cardio', at: now, time: 1800, trackingType: 'Time Based', workoutId: 'b'),
       _set('Plank', 'Core', at: now, time: 60, exerciseType: 'Bodyweight', trackingType: 'Time Based', workoutId: 'b'),
-      _set('Push-Ups', 'Chest', at: now, reps: 20, exerciseType: 'Bodyweight', workoutId: 'b'),
+      _set('Push-Ups', 'Chest', at: now, reps: 20, exerciseType: 'Bodyweight', workoutId: 'b', bodyweightKg: 70),
     ];
 
     test('summary keeps kg and seconds apart', () {
-      final s = summarize(logs, 70);
+      final s = summarize(logs);
       expect(s.workouts, 2);
       expect(s.sets, 5);
       expect(s.reps, 30);
@@ -76,14 +77,26 @@ void main() {
     });
 
     test('a long run no longer outranks lifts in Top exercises', () {
-      final top = topExercisesByVolume(logs, 70);
+      final top = topExercisesByVolume(logs);
       expect(top.map((e) => e.name), ['Push-Ups', 'Bench']);
       expect(top.last.volumeKg, 900);
       expect(top.last.sets, 2);
     });
 
     test('without a bodyweight, bodyweight sets add no volume and are not ranked', () {
-      expect(topExercisesByVolume(logs, null).map((e) => e.name), ['Bench']);
+      final noWeight = [
+        _set('Bench', 'Chest', at: now, weight: 100, reps: 5),
+        _set('Push-Ups', 'Chest', at: now, reps: 20, exerciseType: 'Bodyweight'),
+      ];
+      expect(topExercisesByVolume(noWeight).map((e) => e.name), ['Bench']);
+    });
+
+    test('each workout counts with the bodyweight recorded for it', () {
+      final s = summarize([
+        _set('Push-Ups', 'Chest', at: now, reps: 10, exerciseType: 'Bodyweight', bodyweightKg: 80),
+        _set('Push-Ups', 'Chest', at: now, reps: 10, exerciseType: 'Bodyweight', bodyweightKg: 75),
+      ]);
+      expect(s.volumeKg, 800 + 750);
     });
 
     test('personal records skip timed and bodyweight sets', () {
@@ -119,7 +132,7 @@ void main() {
         _set('Bench', 'Chest', at: DateTime(2026, 11, 2), weight: 50, reps: 10),
         _set('Bench', 'Chest', at: DateTime(2026, 11, 2), weight: 50, reps: 10),
         _set('Running', 'Cardio', at: DateTime(2026, 11, 3), time: 600, trackingType: 'Time Based'),
-      ], b, null);
+      ], b);
       expect(trend, [1000, 0, 0, 0, 0, 0, 0]);
     });
 
