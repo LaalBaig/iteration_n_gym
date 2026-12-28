@@ -69,7 +69,7 @@ class _StatsTabState extends State<StatsTab> {
     final now = DateTime.now();
     final logs = logsInPeriod(allLogs, _period, now);
     final buckets = PeriodBuckets.forPeriod(_period, now, earliest: earliestLog(allLogs));
-    final heatmap = categoryHeatmap(logs, buckets);
+    final heatmap = muscleHeatmap(logs, buckets);
     final label = _period.label;
     final gap = SizedBox(height: ResponsiveHelper.h(24));
 
@@ -80,7 +80,7 @@ class _StatsTabState extends State<StatsTab> {
       gap,
       TopExercisesCard(ranked: topExercisesByVolume(logs), periodLabel: label),
       gap,
-      MuscleGroupFocusCard(categories: setsByCategory(logs), periodLabel: label),
+      MuscleGroupFocusCard(muscles: setsByMuscle(logs), periodLabel: label),
       gap,
       MuscleVolumeHeatmap(rows: heatmap.rows, cells: heatmap.cells, columnLabels: buckets.labels, periodLabel: label),
       gap,

@@ -10,6 +10,7 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/pr_utils.dart';
 
 enum LogSetCardVariant {
@@ -338,7 +339,10 @@ class _LogSetCardState extends State<LogSetCard> {
   void _loadPreviousLogs() async {
     final db = DatabaseService().db;
     try {
-      final logs = await db.getLogsForExercise(widget.exerciseName);
+      // Sets from before a change of type can't be compared or copied.
+      final logs = (await db.getLogsForExercise(widget.exerciseName))
+          .where((l) => loggedVariant(l, widget.variant) == widget.variant)
+          .toList();
       final savedPrs = PrTracker(widget.variant);
       logs.forEach(savedPrs.addLog);
       if (mounted) setState(() => _savedPrs = savedPrs);
@@ -1090,7 +1094,6 @@ class _LogSetCardState extends State<LogSetCard> {
                       fontWeight: FontWeight.bold,
                       color: colorScheme.onSurface,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 SizedBox(width: ResponsiveHelper.w(8)),
@@ -1372,7 +1375,7 @@ class _LogSetCardState extends State<LogSetCard> {
                       final setData = _sets
                           .map((set) {
                             if (widget.variant == LogSetCardVariant.timed) {
-                              return <String, dynamic>{'weight': set.durationMs ~/ 1000, 'reps': 0};
+                              return <String, dynamic>{'weight': 0, 'reps': 0, 'time': set.durationMs ~/ 1000};
                             } else if (widget.variant == LogSetCardVariant.bodyweight) {
                               return <String, dynamic>{'weight': 0, 'reps': set.reps};
                             } else {

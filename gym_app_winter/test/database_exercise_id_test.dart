@@ -126,7 +126,7 @@ void main() {
       'Squat': 'squat_other', // already linked: left alone
     });
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.single, 14);
+    expect(version.data.values.single, 15);
   });
 
   group('id-linked history', () {

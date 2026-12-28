@@ -6,6 +6,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/screens/stats_tab.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/widgets/muscle_volume_heatmap.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
@@ -86,6 +87,24 @@ void main() {
       await teardown(tester);
     });
   }
+
+  testWidgets('the heatmap shows muscles and follows the chosen period (FT-04, FT-23)', (tester) async {
+    await pumpStats(tester);
+    await tester.runAsync(() async {
+      await db.syncCatalogMuscles({'Bench Press': ['Chest', 'Triceps']});
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    MuscleVolumeHeatmap heatmap() => tester.widget(find.byType(MuscleVolumeHeatmap, skipOffstage: false));
+    double total(String muscle) => heatmap().cells[heatmap().rows.indexOf(muscle)].fold(0, (a, b) => a + b);
+
+    expect(heatmap().rows, ['Chest', 'Triceps', 'Cardio']);
+    expect((total('Chest'), total('Triceps'), total('Cardio')), (1, 0.5, 1));
+    await selectPeriod(tester, 'All time');
+    expect((total('Chest'), total('Triceps'), total('Cardio')), (3, 1.5, 3));
+    expect(heatmap().columnLabels, hasLength(3)); // years
+    await teardown(tester);
+  });
 
   testWidgets('a run is not ranked as lifting volume', (tester) async {
     await pumpStats(tester);

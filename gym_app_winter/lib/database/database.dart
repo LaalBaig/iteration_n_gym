@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_sqflite/drift_sqflite.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:intl/intl.dart';
 
 part 'database.g.dart'; // This will be generated
@@ -69,6 +72,10 @@ class ExerciseLogs extends Table {
   IntColumn get reps => integer()();
   IntColumn get time => integer().nullable()();
   TextColumn get notes => text().nullable()();
+  /// How this set was logged (a `LogSetCardVariant` name), recorded only when
+  /// the exercise's type is changed later. Null = the exercise's current type.
+  /// Read it through `loggedVariant()`.
+  TextColumn get loggedAs => text().nullable()();
 }
 
 @DataClassName('Routine')
@@ -115,7 +122,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -240,6 +247,12 @@ class AppDatabase extends _$AppDatabase {
               await m.addColumn(workouts, workouts.bodyweightKg);
             }
           }
+          if (from < 15) {
+            // Re-runnable, as above. Null is right for every existing set.
+            if (!await _hasColumn('exercise_logs', 'logged_as')) {
+              await m.addColumn(exerciseLogs, exerciseLogs.loggedAs);
+            }
+          }
           await _createIndexes();
         },
         onCreate: (Migrator m) async {
@@ -349,36 +362,151 @@ class AppDatabase extends _$AppDatabase {
   Future<void> addExerciseWithMuscles(ExercisesCompanion entry, List<String> muscleNames) async {
     await transaction(() async {
       await into(exercises).insert(entry, mode: InsertMode.insertOrReplace);
-      
-      for (int i = 0; i < muscleNames.length; i++) {
-        final muscleName = muscleNames[i];
-        
-        final existingMuscle = await (select(muscleGroups)..where((t) => t.name.equals(muscleName))).getSingleOrNull();
-        String muscleId;
-        
-        if (existingMuscle == null) {
-           muscleId = '${DateTime.now().millisecondsSinceEpoch}_${muscleName.hashCode}';
-           await into(muscleGroups).insert(MuscleGroupsCompanion.insert(
-             id: muscleId,
-             name: muscleName,
-           ));
-        } else {
-           muscleId = existingMuscle.id;
-         }
-        
-        final existingMapping = await (select(exerciseMuscleGroups)
-           ..where((t) => t.exerciseId.equals(entry.id.value) & t.muscleGroupId.equals(muscleId))).getSingleOrNull();
-           
-        if (existingMapping == null) {
-           await into(exerciseMuscleGroups).insert(ExerciseMuscleGroupsCompanion.insert(
-             exerciseId: entry.id.value,
-             muscleGroupId: muscleId,
-             role: (i == 0) ? 1 : 2,
-           ));
-        }
+      await _setMuscles(entry.id.value, muscleNames);
+    });
+  }
+
+  /// Replaces an exercise's muscles. The first name is the main muscle.
+  /// Call inside a transaction.
+  Future<void> _setMuscles(String exerciseId, List<String> muscleNames) async {
+    await (delete(exerciseMuscleGroups)..where((t) => t.exerciseId.equals(exerciseId))).go();
+    var role = 1;
+    for (final muscleName in {...muscleNames}) {
+      final existing = await (select(muscleGroups)..where((t) => t.name.equals(muscleName))).getSingleOrNull();
+      final muscleId = existing?.id ?? '${DateTime.now().millisecondsSinceEpoch}_${muscleName.hashCode}';
+      if (existing == null) {
+        await into(muscleGroups).insert(MuscleGroupsCompanion.insert(id: muscleId, name: muscleName));
+      }
+      await into(exerciseMuscleGroups).insert(ExerciseMuscleGroupsCompanion.insert(
+        exerciseId: exerciseId,
+        muscleGroupId: muscleId,
+        role: role,
+      ));
+      role = 2;
+    }
+  }
+
+  /// Startup repair: the "Log Exercise" button used to store the seconds of a
+  /// timed set in `weight` and leave `time` empty, so Stats missed them. Moves
+  /// them over. A repaired row no longer matches, so running it again changes
+  /// nothing. Run it after [backfillExerciseMetadata], which fills in the
+  /// types this relies on. Sets whose exercise row is gone are left alone:
+  /// nothing says whether their number was seconds or kg.
+  Future<int> repairTimedLogs() => customUpdate(
+        '''
+        UPDATE exercise_logs SET time = CAST(weight AS INTEGER), weight = 0
+        WHERE COALESCE(time, 0) = 0 AND reps = 0 AND weight >= 1
+          AND COALESCE(logged_as, 'timed') = 'timed'
+          AND exercise_id IN (
+            SELECT id FROM exercises
+            WHERE LOWER(COALESCE(tracking_type, '')) IN ('time based', 'timed')
+              OR LOWER(category) IN ('timed', 'cardio')
+          )
+        ''',
+        updates: {exerciseLogs},
+        updateKind: UpdateKind.update,
+      );
+
+  /// Startup repair: gives exercises that came from the catalog the catalog's
+  /// current muscles. Older rows have none, or only their category from the v3
+  /// migration, so their sets counted for the wrong muscle. Custom exercises
+  /// belong to the user and are never touched. Writes only rows that differ.
+  Future<void> syncCatalogMuscles(Map<String, List<String>> musclesByName) async {
+    await transaction(() async {
+      final current = await _musclesByExerciseId();
+      for (final row in await select(exercises).get()) {
+        final wanted = musclesByName[row.name];
+        if (wanted == null || wanted.isEmpty || isCustomExerciseId(row.id)) continue;
+        if (listEquals(current[row.id], wanted)) continue;
+        await _setMuscles(row.id, wanted);
       }
     });
   }
+
+  Future<Map<String, List<String>>> _musclesByExerciseId() async {
+    final query = select(exerciseMuscleGroups).join([
+      innerJoin(muscleGroups, muscleGroups.id.equalsExp(exerciseMuscleGroups.muscleGroupId)),
+    ])
+      ..orderBy(_muscleOrder);
+    final byId = <String, List<String>>{};
+    for (final row in await query.get()) {
+      (byId[row.readTable(exerciseMuscleGroups).exerciseId] ??= []).add(row.readTable(muscleGroups).name);
+    }
+    return byId;
+  }
+
+  /// Main muscle first, then the others as they were picked.
+  List<OrderingTerm> get _muscleOrder =>
+      [OrderingTerm.asc(exerciseMuscleGroups.role), OrderingTerm.asc(exerciseMuscleGroups.rowId)];
+
+  /// Changes a custom exercise's name, category and muscles, and the name in
+  /// everything saved that repeats it: its logs, and routines (which know
+  /// exercises only by name). The active workout is in memory: also call
+  /// `WorkoutManager.renameExercise`.
+  ///
+  /// With [newType] it also changes how the exercise is logged. Its existing
+  /// sets are marked with [previousType] and otherwise left as they are.
+  /// Planned values in routines are cleared (60 kg must not become 60 s), but
+  /// the number of sets stays. Not for an exercise in the active workout.
+  Future<void> updateCustomExercise({
+    required String id,
+    required String name,
+    required String category,
+    required List<String> muscles,
+    ({String exerciseType, String trackingType})? newType,
+    String? previousType,
+  }) async {
+    assert((newType == null) == (previousType == null));
+    await transaction(() async {
+      final old = await (select(exercises)..where((t) => t.id.equals(id))).getSingle();
+      await (update(exercises)..where((t) => t.id.equals(id)))
+          .write(ExercisesCompanion(name: Value(name), category: Value(category)));
+      await _setMuscles(id, muscles);
+      await (update(exerciseLogs)..where((t) => t.exerciseId.equals(id)))
+          .write(ExerciseLogsCompanion(exerciseName: Value(name)));
+      await (update(routineExercises)..where((t) => t.exerciseName.equals(old.name)))
+          .write(RoutineExercisesCompanion(exerciseName: Value(name), category: Value(category)));
+      if (newType == null) return;
+
+      await (update(exercises)..where((t) => t.id.equals(id))).write(ExercisesCompanion(
+        exerciseType: Value(newType.exerciseType),
+        trackingType: Value(newType.trackingType),
+      ));
+      // Sets marked by an earlier change keep their mark.
+      await (update(exerciseLogs)..where((t) => t.exerciseId.equals(id) & t.loggedAs.isNull()))
+          .write(ExerciseLogsCompanion(loggedAs: Value(previousType)));
+      final planned = await (select(routineExercises)..where((t) => t.exerciseName.equals(name))).get();
+      for (final row in planned) {
+        await (update(routineExercises)..where((t) => t.id.equals(row.id))).write(RoutineExercisesCompanion(
+          exerciseType: Value(newType.exerciseType),
+          trackingType: Value(newType.trackingType),
+          sets: Value(_emptyPlannedSets(row.sets)),
+        ));
+      }
+    });
+  }
+
+  static String _emptyPlannedSets(String? sets) {
+    var count = 1;
+    try {
+      count = (jsonDecode(sets ?? '[]') as List).length;
+    } catch (_) {
+      // Unreadable: one empty set, as for a new exercise.
+    }
+    return jsonEncode([
+      for (var i = 0; i < (count < 1 ? 1 : count); i++) {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0},
+    ]);
+  }
+
+  /// Whether a routine has an exercise with this name (any case).
+  Future<bool> isNameUsedInRoutine(String name) async {
+    final rows = await (select(routineExercises)
+          ..where((t) => t.exerciseName.lower().equals(name.toLowerCase()))
+          ..limit(1))
+        .get();
+    return rows.isNotEmpty;
+  }
+
   Future<void> deleteExercise(String id) => (delete(exercises)..where((t) => t.id.equals(id))).go();
   Future<void> softDeleteExercise(String id) =>
       (update(exercises)..where((t) => t.id.equals(id))).write(
@@ -422,7 +550,7 @@ class AppDatabase extends _$AppDatabase {
     final query = select(exerciseMuscleGroups).join([
       innerJoin(muscleGroups, muscleGroups.id.equalsExp(exerciseMuscleGroups.muscleGroupId)),
     ])..where(exerciseMuscleGroups.exerciseId.equals(exerciseId))
-      ..orderBy([OrderingTerm.asc(exerciseMuscleGroups.role)]);
+      ..orderBy(_muscleOrder);
 
     return query.map((row) {
       return MuscleTarget(
@@ -492,13 +620,12 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  /// Non-standalone workouts, newest first, each with its sets in the
-  /// order they were logged.
+  /// All workouts, newest first, each with its sets in the order they were
+  /// logged. Includes standalone ones ("Log Exercise" on the exercise page).
   Stream<List<WorkoutWithLogs>> watchWorkoutsWithLogs() {
     final query = select(workouts).join([
       leftOuterJoin(exerciseLogs, exerciseLogs.workoutId.equalsExp(workouts.id)),
     ])
-      ..where(workouts.isStandalone.equals(false))
       ..orderBy([OrderingTerm.desc(workouts.startTime), OrderingTerm.asc(exerciseLogs.id)]);
     return query.watch().map(_groupWorkoutRows);
   }
@@ -647,10 +774,21 @@ class AppDatabase extends _$AppDatabase {
     final query = select(exerciseLogs).join([
       innerJoin(workouts, workouts.id.equalsExp(exerciseLogs.workoutId)),
       leftOuterJoin(exercises, exercises.id.equalsExp(exerciseLogs.exerciseId)),
-    ]);
+      leftOuterJoin(exerciseMuscleGroups, exerciseMuscleGroups.exerciseId.equalsExp(exercises.id)),
+      leftOuterJoin(muscleGroups, muscleGroups.id.equalsExp(exerciseMuscleGroups.muscleGroupId)),
+    ])
+      ..orderBy([OrderingTerm.asc(exerciseLogs.id), ..._muscleOrder]);
 
     return query.watch().map((rows) {
-      return rows.map((row) {
+      // One row per set and muscle; fold them back into one item per set.
+      final items = <int, LogWithWorkoutAndExercise>{};
+      for (final row in rows) {
+        final muscle = row.read(muscleGroups.name);
+        final known = items[row.read(exerciseLogs.id)!];
+        if (known != null) {
+          if (muscle != null) known.muscles.add(muscle);
+          continue;
+        }
         final log = row.readTable(exerciseLogs);
         final workout = row.readTable(workouts);
         final exerciseRow = row.readTableOrNull(exercises);
@@ -662,8 +800,14 @@ class AppDatabase extends _$AppDatabase {
           isDeleted: true,
           isTracked: false,
         );
-        return LogWithWorkoutAndExercise(log: log, workout: workout, exercise: exercise);
-      }).toList();
+        items[log.id] = LogWithWorkoutAndExercise(
+          log: log,
+          workout: workout,
+          exercise: exercise,
+          muscles: [?muscle],
+        );
+      }
+      return items.values.toList();
     });
   }
 
@@ -776,12 +920,19 @@ class LogWithWorkoutAndExercise {
   final Workout workout;
   final Exercise exercise;
 
+  /// What the exercise trains, main muscle first. Empty when unknown.
+  final List<String> muscles;
+
   LogWithWorkoutAndExercise({
     required this.log,
     required this.workout,
     required this.exercise,
+    this.muscles = const [],
   });
 }
+
+/// Exercises the user made, as opposed to ones from the catalog.
+bool isCustomExerciseId(String id) => id.startsWith('custom_');
 
 // THIS FUNCTION MUST BE OUTSIDE THE CLASS
 QueryExecutor _openConnection() {

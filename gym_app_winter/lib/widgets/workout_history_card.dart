@@ -61,7 +61,8 @@ class WorkoutHistoryCard extends StatelessWidget {
                   ),
                   SizedBox(height: ResponsiveHelper.h(4)),
                   Text(
-                    "$timeStr • $durationStr • $setsStr",
+                    // One logged exercise has no length worth showing.
+                    workout.isStandalone ? "$timeStr • $setsStr" : "$timeStr • $durationStr • $setsStr",
                     style: TextStyle(
                       fontSize: ResponsiveHelper.sp(13),
                       fontWeight: FontWeight.w500,

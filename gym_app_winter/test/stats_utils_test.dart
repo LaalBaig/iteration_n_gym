@@ -15,6 +15,7 @@ LogWithWorkoutAndExercise _set(
   String? trackingType,
   String? workoutId,
   double? bodyweightKg,
+  List<String> muscles = const [],
 }) {
   _id++;
   return LogWithWorkoutAndExercise(
@@ -30,6 +31,7 @@ LogWithWorkoutAndExercise _set(
       exerciseType: exerciseType,
       trackingType: trackingType,
     ),
+    muscles: muscles,
   );
 }
 
@@ -136,18 +138,31 @@ void main() {
       expect(trend, [1000, 0, 0, 0, 0, 0, 0]);
     });
 
-    test('heatmap counts sets, lists all 8 categories first, then custom ones', () {
+    test('heatmap: 1 per set for the main muscle, 0.5 for the others; category when unknown', () {
       final b = PeriodBuckets.forPeriod(StatsPeriod.week, now);
-      final map = categoryHeatmap([
+      final map = muscleHeatmap([
         _set('Running', 'Cardio', at: DateTime(2026, 11, 4), time: 1800, trackingType: 'Time Based'),
-        _set('Bench', 'Chest', at: DateTime(2026, 11, 4), weight: 100, reps: 5),
-        _set('Bench', 'Chest', at: DateTime(2026, 11, 4), weight: 100, reps: 5),
+        _set('Bench', 'Chest', at: DateTime(2026, 11, 4), weight: 100, reps: 5, muscles: ['Chest', 'Triceps', 'Front Delt']),
+        _set('Pushdown', 'Arms', at: DateTime(2026, 11, 4), weight: 20, reps: 5, muscles: ['Triceps']),
         _set('Thing', 'Mobility', at: DateTime(2026, 11, 5), reps: 10),
       ], b);
-      expect(map.rows, [...statsCategories, 'Mobility']);
-      expect(map.cells[map.rows.indexOf('Chest')][2], 2);
-      expect(map.cells[map.rows.indexOf('Cardio')][2], 1);
-      expect(map.cells[map.rows.indexOf('Mobility')][3], 1);
+      // Shared muscle order, then names outside that list; only trained ones.
+      expect(map.rows, ['Chest', 'Front Delt', 'Triceps', 'Cardio', 'Mobility']);
+      expect(map.cells[0][2], 1);
+      expect(map.cells[1][2], 0.5);
+      expect(map.cells[2][2], 1.5);
+      expect(map.cells[3][2], 1);
+      expect(map.cells[4][3], 1);
+    });
+
+    test('muscle focus ranks by the same count', () {
+      final focus = setsByMuscle([
+        _set('Pull-Up', 'Back', at: now, reps: 5, muscles: ['Lats', 'Biceps']),
+        _set('Curl', 'Arms', at: now, reps: 5, muscles: ['Biceps']),
+        _set('Curl', 'Arms', at: now, reps: 5, muscles: ['Biceps']),
+      ]);
+      expect({for (final e in focus) e.key: e.value}, {'Biceps': 2.5, 'Lats': 1.0});
+      expect(focus.first.key, 'Biceps');
     });
   });
 
@@ -158,6 +173,9 @@ void main() {
     expect(formatSeconds(4800), '1h 20m');
     expect(formatSeconds(2700), '45m');
     expect(formatSeconds(30), '30s');
+    expect(formatSets(1), '1 set');
+    expect(formatSets(0.5), '0.5 sets');
+    expect(formatSets(3), '3 sets');
   });
 
   group('home week bar', () {

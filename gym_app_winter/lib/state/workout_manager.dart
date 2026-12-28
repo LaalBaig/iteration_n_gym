@@ -570,6 +570,38 @@ class WorkoutManager extends ChangeNotifier {
     _changed();
   }
 
+  /// Follows a custom exercise that was renamed in the catalog, keeping its
+  /// place, sets (a running timer too), note and pending catalog change.
+  /// Matches by name: exercises started from a routine have an id of their own.
+  void renameExercise(String oldName, String newName, {required String category}) {
+    void rename<T>(Map<String, T> map) {
+      if (!map.containsKey(oldName)) return;
+      // Rebuilt rather than re-added, so the exercise keeps its place.
+      final copy = {for (final e in map.entries) (e.key == oldName ? newName : e.key): e.value};
+      map
+        ..clear()
+        ..addAll(copy);
+    }
+
+    final index = _activeExercises.indexWhere((e) => e.name == oldName);
+    if (index != -1) {
+      final old = _activeExercises[index];
+      _activeExercises[index] = Exercise(
+        id: old.id,
+        name: newName,
+        lastLog: old.lastLog,
+        category: category,
+        exerciseType: old.exerciseType,
+        trackingType: old.trackingType,
+      );
+    }
+    rename(_workoutLogs);
+    rename(_exerciseNotes);
+    rename(_pendingCatalog);
+    if (_currentExerciseName == oldName) _currentExerciseName = newName;
+    _changed();
+  }
+
   void reorderExercises(int oldIndex, int newIndex) {
     if (oldIndex < newIndex) {
       newIndex -= 1;

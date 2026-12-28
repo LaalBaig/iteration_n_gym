@@ -14,8 +14,30 @@ LogSetCardVariant variantFor({String? trackingType, String? exerciseType, String
   return LogSetCardVariant.weighted;
 }
 
+/// The category for an exercise with these [muscles]: normally the main one.
+/// But 'Cardio' as a category makes an exercise timed, so a muscle that would
+/// contradict [type] is passed over, down to [current], then 'Custom'.
+String categoryForType(
+  LogSetCardVariant type, {
+  required String? trackingType,
+  required String? exerciseType,
+  required List<String> muscles,
+  String? current,
+}) =>
+    [...muscles, ?current].firstWhere(
+      (c) => variantFor(trackingType: trackingType, exerciseType: exerciseType, category: c) == type,
+      orElse: () => 'Custom',
+    );
+
+/// How a set was logged: as marked when its exercise's type was changed, else
+/// like the exercise is [current]ly logged.
+LogSetCardVariant loggedVariant(ExerciseLog log, LogSetCardVariant current) =>
+    LogSetCardVariant.values.asNameMap()[log.loggedAs] ?? current;
+
 /// For logs whose exercise row is gone: guess the layout from the sets.
 LogSetCardVariant variantFromLogs(List<ExerciseLog> logs) {
+  final marked = LogSetCardVariant.values.asNameMap()[logs.firstOrNull?.loggedAs];
+  if (marked != null) return marked;
   if (logs.any((l) => (l.time ?? 0) > 0)) return LogSetCardVariant.timed;
   if (logs.isNotEmpty && logs.every((l) => l.weight == 0)) return LogSetCardVariant.bodyweight;
   return LogSetCardVariant.weighted;

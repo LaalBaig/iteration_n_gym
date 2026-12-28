@@ -31,6 +31,7 @@ class _ExerciseNotesScreenState extends State<ExerciseNotesScreen> {
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         scrolledUnderElevation: 0,
+        toolbarHeight: 72, // room for a name on two lines
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
           onPressed: () => context.pop(),
@@ -47,7 +48,9 @@ class _ExerciseNotesScreenState extends State<ExerciseNotesScreen> {
             ),
             Text(
               widget.exerciseName,
-              maxLines: 1,
+              textAlign: TextAlign.center,
+              softWrap: true, // app bars turn wrapping off
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: ResponsiveHelper.sp(13)),
             ),

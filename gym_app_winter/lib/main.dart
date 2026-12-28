@@ -34,8 +34,8 @@ void main() async {
     debugPrint('Notification initialization failed: $e');
   });
 
-  _backfillExerciseMetadata().catchError((e) {
-    debugPrint('Exercise metadata backfill failed: $e');
+  _repairExerciseData().catchError((e) {
+    debugPrint('Exercise data repair failed: $e');
   });
 
   // Workouts from before v14 have no bodyweight of their own yet.
@@ -53,7 +53,9 @@ void main() async {
   });
 }
 
-Future<void> _backfillExerciseMetadata() async {
+/// Fixes rows written by older versions. Every step is safe to run on each
+/// launch; the order matters (see `repairTimedLogs`).
+Future<void> _repairExerciseData() async {
   final jsonString = await rootBundle.loadString('assets/exercises.json');
   final List<dynamic> jsonList = jsonDecode(jsonString);
   final catalogByName = <String, ({String? exerciseType, String? trackingType})>{
@@ -63,7 +65,13 @@ Future<void> _backfillExerciseMetadata() async {
         trackingType: entry['trackingType'] as String?,
       ),
   };
-  await DatabaseService().db.backfillExerciseMetadata(catalogByName);
+  final db = DatabaseService().db;
+  await db.backfillExerciseMetadata(catalogByName);
+  await db.repairTimedLogs();
+  await db.syncCatalogMuscles({
+    for (final entry in jsonList)
+      entry['name'] as String: List<String>.from(entry['muscles'] ?? const []),
+  });
 }
 
 class MyApp extends StatefulWidget {

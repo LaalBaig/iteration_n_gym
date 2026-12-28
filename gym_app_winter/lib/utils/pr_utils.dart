@@ -1,4 +1,5 @@
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 /// The one place that decides what a personal record (PR) is.
@@ -39,7 +40,9 @@ class PrTracker {
     return true;
   }
 
-  bool addLog(ExerciseLog log) => add(
+  /// Sets logged as another type (the exercise's type was changed since) are
+  /// not comparable and are ignored.
+  bool addLog(ExerciseLog log) => loggedVariant(log, variant) == variant && add(
         weight: log.weight,
         reps: log.reps,
         // Pre-v11 timed sets kept seconds in `weight`.
@@ -50,6 +53,7 @@ class PrTracker {
 }
 
 /// Ids of the logs (all of one exercise, any order) that were a PR when done.
+/// After a type change each type has its own records.
 Set<int> prLogIds(List<ExerciseLogWithWorkout> logs, LogSetCardVariant variant) {
   final ordered = [...logs]..sort((a, b) {
       final byStart = a.workout.startTime.compareTo(b.workout.startTime);
@@ -57,9 +61,10 @@ Set<int> prLogIds(List<ExerciseLogWithWorkout> logs, LogSetCardVariant variant) 
       final byWorkout = a.workout.id.compareTo(b.workout.id);
       return byWorkout != 0 ? byWorkout : a.log.setNumber.compareTo(b.log.setNumber);
     });
-  final tracker = PrTracker(variant);
+  final trackers = <LogSetCardVariant, PrTracker>{};
   return {
     for (final l in ordered)
-      if (tracker.addLog(l.log)) l.log.id,
+      if (trackers.putIfAbsent(loggedVariant(l.log, variant), () => PrTracker(loggedVariant(l.log, variant))).addLog(l.log))
+        l.log.id,
   };
 }

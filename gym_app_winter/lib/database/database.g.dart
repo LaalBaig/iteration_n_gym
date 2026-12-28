@@ -1068,6 +1068,17 @@ class $ExerciseLogsTable extends ExerciseLogs
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _loggedAsMeta = const VerificationMeta(
+    'loggedAs',
+  );
+  @override
+  late final GeneratedColumn<String> loggedAs = GeneratedColumn<String>(
+    'logged_as',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1079,6 +1090,7 @@ class $ExerciseLogsTable extends ExerciseLogs
     reps,
     time,
     notes,
+    loggedAs,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1156,6 +1168,12 @@ class $ExerciseLogsTable extends ExerciseLogs
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('logged_as')) {
+      context.handle(
+        _loggedAsMeta,
+        loggedAs.isAcceptableOrUnknown(data['logged_as']!, _loggedAsMeta),
+      );
+    }
     return context;
   }
 
@@ -1201,6 +1219,10 @@ class $ExerciseLogsTable extends ExerciseLogs
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       ),
+      loggedAs: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}logged_as'],
+      ),
     );
   }
 
@@ -1227,6 +1249,11 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
   final int reps;
   final int? time;
   final String? notes;
+
+  /// How this set was logged (a `LogSetCardVariant` name), recorded only when
+  /// the exercise's type is changed later. Null = the exercise's current type.
+  /// Read it through `loggedVariant()`.
+  final String? loggedAs;
   const ExerciseLog({
     required this.id,
     required this.workoutId,
@@ -1237,6 +1264,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     required this.reps,
     this.time,
     this.notes,
+    this.loggedAs,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1256,6 +1284,9 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
     }
+    if (!nullToAbsent || loggedAs != null) {
+      map['logged_as'] = Variable<String>(loggedAs);
+    }
     return map;
   }
 
@@ -1274,6 +1305,9 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
+      loggedAs: loggedAs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(loggedAs),
     );
   }
 
@@ -1292,6 +1326,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
       reps: serializer.fromJson<int>(json['reps']),
       time: serializer.fromJson<int?>(json['time']),
       notes: serializer.fromJson<String?>(json['notes']),
+      loggedAs: serializer.fromJson<String?>(json['loggedAs']),
     );
   }
   @override
@@ -1307,6 +1342,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
       'reps': serializer.toJson<int>(reps),
       'time': serializer.toJson<int?>(time),
       'notes': serializer.toJson<String?>(notes),
+      'loggedAs': serializer.toJson<String?>(loggedAs),
     };
   }
 
@@ -1320,6 +1356,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     int? reps,
     Value<int?> time = const Value.absent(),
     Value<String?> notes = const Value.absent(),
+    Value<String?> loggedAs = const Value.absent(),
   }) => ExerciseLog(
     id: id ?? this.id,
     workoutId: workoutId ?? this.workoutId,
@@ -1330,6 +1367,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     reps: reps ?? this.reps,
     time: time.present ? time.value : this.time,
     notes: notes.present ? notes.value : this.notes,
+    loggedAs: loggedAs.present ? loggedAs.value : this.loggedAs,
   );
   ExerciseLog copyWithCompanion(ExerciseLogsCompanion data) {
     return ExerciseLog(
@@ -1346,6 +1384,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
       reps: data.reps.present ? data.reps.value : this.reps,
       time: data.time.present ? data.time.value : this.time,
       notes: data.notes.present ? data.notes.value : this.notes,
+      loggedAs: data.loggedAs.present ? data.loggedAs.value : this.loggedAs,
     );
   }
 
@@ -1360,7 +1399,8 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
           ..write('weight: $weight, ')
           ..write('reps: $reps, ')
           ..write('time: $time, ')
-          ..write('notes: $notes')
+          ..write('notes: $notes, ')
+          ..write('loggedAs: $loggedAs')
           ..write(')'))
         .toString();
   }
@@ -1376,6 +1416,7 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
     reps,
     time,
     notes,
+    loggedAs,
   );
   @override
   bool operator ==(Object other) =>
@@ -1389,7 +1430,8 @@ class ExerciseLog extends DataClass implements Insertable<ExerciseLog> {
           other.weight == this.weight &&
           other.reps == this.reps &&
           other.time == this.time &&
-          other.notes == this.notes);
+          other.notes == this.notes &&
+          other.loggedAs == this.loggedAs);
 }
 
 class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
@@ -1402,6 +1444,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
   final Value<int> reps;
   final Value<int?> time;
   final Value<String?> notes;
+  final Value<String?> loggedAs;
   const ExerciseLogsCompanion({
     this.id = const Value.absent(),
     this.workoutId = const Value.absent(),
@@ -1412,6 +1455,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     this.reps = const Value.absent(),
     this.time = const Value.absent(),
     this.notes = const Value.absent(),
+    this.loggedAs = const Value.absent(),
   });
   ExerciseLogsCompanion.insert({
     this.id = const Value.absent(),
@@ -1423,6 +1467,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     required int reps,
     this.time = const Value.absent(),
     this.notes = const Value.absent(),
+    this.loggedAs = const Value.absent(),
   }) : workoutId = Value(workoutId),
        exerciseName = Value(exerciseName),
        setNumber = Value(setNumber),
@@ -1438,6 +1483,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     Expression<int>? reps,
     Expression<int>? time,
     Expression<String>? notes,
+    Expression<String>? loggedAs,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1449,6 +1495,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
       if (reps != null) 'reps': reps,
       if (time != null) 'time': time,
       if (notes != null) 'notes': notes,
+      if (loggedAs != null) 'logged_as': loggedAs,
     });
   }
 
@@ -1462,6 +1509,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     Value<int>? reps,
     Value<int?>? time,
     Value<String?>? notes,
+    Value<String?>? loggedAs,
   }) {
     return ExerciseLogsCompanion(
       id: id ?? this.id,
@@ -1473,6 +1521,7 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
       reps: reps ?? this.reps,
       time: time ?? this.time,
       notes: notes ?? this.notes,
+      loggedAs: loggedAs ?? this.loggedAs,
     );
   }
 
@@ -1506,6 +1555,9 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (loggedAs.present) {
+      map['logged_as'] = Variable<String>(loggedAs.value);
+    }
     return map;
   }
 
@@ -1520,7 +1572,8 @@ class ExerciseLogsCompanion extends UpdateCompanion<ExerciseLog> {
           ..write('weight: $weight, ')
           ..write('reps: $reps, ')
           ..write('time: $time, ')
-          ..write('notes: $notes')
+          ..write('notes: $notes, ')
+          ..write('loggedAs: $loggedAs')
           ..write(')'))
         .toString();
   }
@@ -3246,6 +3299,7 @@ typedef $$ExerciseLogsTableCreateCompanionBuilder =
       required int reps,
       Value<int?> time,
       Value<String?> notes,
+      Value<String?> loggedAs,
     });
 typedef $$ExerciseLogsTableUpdateCompanionBuilder =
     ExerciseLogsCompanion Function({
@@ -3258,6 +3312,7 @@ typedef $$ExerciseLogsTableUpdateCompanionBuilder =
       Value<int> reps,
       Value<int?> time,
       Value<String?> notes,
+      Value<String?> loggedAs,
     });
 
 class $$ExerciseLogsTableFilterComposer
@@ -3311,6 +3366,11 @@ class $$ExerciseLogsTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get loggedAs => $composableBuilder(
+    column: $table.loggedAs,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3368,6 +3428,11 @@ class $$ExerciseLogsTableOrderingComposer
     column: $table.notes,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get loggedAs => $composableBuilder(
+    column: $table.loggedAs,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ExerciseLogsTableAnnotationComposer
@@ -3409,6 +3474,9 @@ class $$ExerciseLogsTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get loggedAs =>
+      $composableBuilder(column: $table.loggedAs, builder: (column) => column);
 }
 
 class $$ExerciseLogsTableTableManager
@@ -3451,6 +3519,7 @@ class $$ExerciseLogsTableTableManager
                 Value<int> reps = const Value.absent(),
                 Value<int?> time = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> loggedAs = const Value.absent(),
               }) => ExerciseLogsCompanion(
                 id: id,
                 workoutId: workoutId,
@@ -3461,6 +3530,7 @@ class $$ExerciseLogsTableTableManager
                 reps: reps,
                 time: time,
                 notes: notes,
+                loggedAs: loggedAs,
               ),
           createCompanionCallback:
               ({
@@ -3473,6 +3543,7 @@ class $$ExerciseLogsTableTableManager
                 required int reps,
                 Value<int?> time = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> loggedAs = const Value.absent(),
               }) => ExerciseLogsCompanion.insert(
                 id: id,
                 workoutId: workoutId,
@@ -3483,6 +3554,7 @@ class $$ExerciseLogsTableTableManager
                 reps: reps,
                 time: time,
                 notes: notes,
+                loggedAs: loggedAs,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

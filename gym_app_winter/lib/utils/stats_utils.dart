@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:gym_app_winter/constants/muscles.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/volume_utils.dart';
@@ -33,25 +34,28 @@ enum StatsPeriod {
       };
 }
 
-/// The 8 catalog categories, shown first and always; custom ones follow.
-const statsCategories = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'Full Body'];
-
-bool isTimedSet(LogWithWorkoutAndExercise item) {
+/// How the set was logged, which can differ from the exercise's type today.
+LogSetCardVariant _variantOf(LogWithWorkoutAndExercise item) {
   final e = item.exercise;
-  return (item.log.time ?? 0) > 0 ||
-      variantFor(trackingType: e.trackingType, exerciseType: e.exerciseType, category: e.category) ==
-          LogSetCardVariant.timed;
+  if ((item.log.time ?? 0) > 0) return LogSetCardVariant.timed;
+  return loggedVariant(
+    item.log,
+    variantFor(trackingType: e.trackingType, exerciseType: e.exerciseType, category: e.category),
+  );
 }
+
+bool isTimedSet(LogWithWorkoutAndExercise item) => _variantOf(item) == LogSetCardVariant.timed;
 
 /// Uses the bodyweight recorded with the workout, not today's.
 double liftVolumeKg(LogWithWorkoutAndExercise item) {
-  if (isTimedSet(item)) return 0;
+  final variant = _variantOf(item);
+  if (variant == LogSetCardVariant.timed) return 0;
   return calcSetVolume(
     weight: item.log.weight,
     reps: item.log.reps,
-    trackingType: item.exercise.trackingType,
-    category: item.exercise.category,
-    exerciseType: item.exercise.exerciseType,
+    trackingType: null,
+    category: '',
+    exerciseType: variant.name,
     bodyweightKg: item.workout.bodyweightKg,
   );
 }
@@ -136,13 +140,25 @@ List<RankedExercise> topExercisesByVolume(
   return ranked.take(count).toList();
 }
 
-/// Set count per category, most-trained first.
-List<MapEntry<String, int>> setsByCategory(List<LogWithWorkoutAndExercise> logs) {
-  final counts = <String, int>{};
+/// What one set counts for: 1 for the exercise's main muscle, 0.5 for each
+/// other one (user decision, session 23). An exercise with no known muscles
+/// counts for its category.
+Map<String, double> muscleSets(LogWithWorkoutAndExercise item) {
+  if (item.muscles.isEmpty) {
+    final category = item.exercise.category;
+    return category.isEmpty ? const {} : {category: 1};
+  }
+  return {
+    for (final muscle in item.muscles.skip(1)) muscle: 0.5,
+    item.muscles.first: 1,
+  };
+}
+
+/// Sets per muscle (see [muscleSets]), most-trained first.
+List<MapEntry<String, double>> setsByMuscle(List<LogWithWorkoutAndExercise> logs) {
+  final counts = <String, double>{};
   for (final item in logs) {
-    final cat = item.exercise.category;
-    if (cat.isEmpty) continue;
-    counts[cat] = (counts[cat] ?? 0) + 1;
+    muscleSets(item).forEach((muscle, sets) => counts[muscle] = (counts[muscle] ?? 0) + sets);
   }
   return counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 }
@@ -226,26 +242,30 @@ List<double> volumeTrend(
   return values;
 }
 
-/// Sets per category per time column: one unit, so cells compare fairly
-/// across lifting and cardio rows. Rows: the 8 catalog categories, then
-/// any custom ones present.
-({List<String> rows, List<List<int>> cells}) categoryHeatmap(
+/// Sets per muscle per time column (see [muscleSets]): one unit, so cells
+/// compare fairly across lifting and cardio rows. Rows: the muscles trained in
+/// [logs], in [allMuscles] order, then any names not in that list.
+({List<String> rows, List<List<double>> cells}) muscleHeatmap(
   List<LogWithWorkoutAndExercise> logs,
   PeriodBuckets buckets,
 ) {
-  final rows = [...statsCategories];
+  final byMuscle = <String, List<double>>{};
   for (final l in logs) {
-    final cat = l.exercise.category;
-    if (cat.isNotEmpty && !rows.contains(cat)) rows.add(cat);
+    final column = buckets.indexOf(l.workout.startTime);
+    muscleSets(l).forEach((muscle, sets) {
+      (byMuscle[muscle] ??= List.filled(buckets.length, 0.0))[column] += sets;
+    });
   }
-  final cells = [for (final _ in rows) List.filled(buckets.length, 0)];
-  for (final l in logs) {
-    final row = rows.indexOf(l.exercise.category);
-    if (row < 0) continue;
-    cells[row][buckets.indexOf(l.workout.startTime)]++;
-  }
-  return (rows: rows, cells: cells);
+  final rows = [
+    ...allMuscles.where(byMuscle.containsKey),
+    ...byMuscle.keys.where((m) => !allMuscles.contains(m)),
+  ];
+  return (rows: rows, cells: [for (final muscle in rows) byMuscle[muscle]!]);
 }
+
+/// "1 set", "2.5 sets".
+String formatSets(double sets) =>
+    '${sets == sets.roundToDouble() ? sets.toInt() : sets} ${sets == 1 ? 'set' : 'sets'}';
 
 /// "980", "12,450", "124k" — whole numbers, compact past 100k.
 String formatStatNumber(double value) {

@@ -109,7 +109,6 @@ class _PRRow extends StatelessWidget {
                 children: [
                   Text(
                     exerciseName,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: ResponsiveHelper.sp(13),
                       fontWeight: FontWeight.w600,

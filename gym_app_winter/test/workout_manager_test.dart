@@ -168,6 +168,29 @@ void main() {
       expect(manager.pendingCatalogEntryFor('Bench Press'), isNull);
     });
 
+    test('renaming keeps order, sets, a running timer, the note and pending entry', () {
+      logBenchSession();
+      manager.addExercise(Exercise(id: 'x', name: 'Plank', lastLog: '', category: 'Core', trackingType: 'Time based'));
+      final since = DateTime.now().millisecondsSinceEpoch - 5000;
+      manager.addLogsForExercise('Plank', [{'time': 0, 'runningSinceMs': since}]);
+      manager.registerPendingCatalogEntry(
+          'Bench Press', const PendingCatalogEntry(kind: PendingCatalogKind.create, exerciseId: 'b'));
+
+      manager.renameExercise('Bench Press', 'Paused Bench', category: 'Triceps');
+      manager.renameExercise('Plank', 'Long Plank', category: 'Core');
+      manager.renameExercise('Not here', 'Whatever', category: 'Core');
+
+      expect(manager.activeExercises.map((e) => e.name), ['Paused Bench', 'Long Plank']);
+      expect(manager.activeExercises.first.id, bench.id);
+      expect(manager.activeExercises.first.category, 'Triceps');
+      expect((manager.toDraftJson()['workoutLogs'] as Map).keys, ['Paused Bench', 'Long Plank']);
+      expect(manager.getNoteForExercise('Paused Bench'), 'felt strong');
+      expect(manager.pendingCatalogEntryFor('Paused Bench')?.exerciseId, 'b');
+      expect(manager.currentExerciseName, 'Long Plank');
+      manager.stopSetTimers();
+      expect(manager.getLogsForExercise('Long Plank')!.single['time'], greaterThanOrEqualTo(5));
+    });
+
     test('a draft from an unknown version is ignored and removed', () async {
       await WorkoutDraftStore().save({'version': 999, 'startTime': 0});
       expect(await manager.restoreDraft(), isFalse);

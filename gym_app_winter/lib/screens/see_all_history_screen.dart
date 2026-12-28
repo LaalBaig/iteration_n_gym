@@ -8,6 +8,7 @@ import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/pr_utils.dart';
 
 class SeeAllHistoryScreen extends StatefulWidget {
@@ -49,6 +50,8 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
         appBar: AppBar(
           title: Text(
             "${widget.exerciseName} History",
+            softWrap: true, // app bars turn wrapping off
+            maxLines: 2,
             style: TextStyle(
               color: context.colors.textBlack,
               fontSize: ResponsiveHelper.sp(20),
@@ -58,6 +61,7 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
           backgroundColor: context.colors.backgroundGrey,
           elevation: 0,
           scrolledUnderElevation: 0,
+          toolbarHeight: 72, // room for a name on two lines
           leading: BouncingButton(
             onTap: () => context.pop(),
             child: Icon(Icons.arrow_back, color: context.colors.textBlack),
@@ -83,6 +87,8 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
       appBar: AppBar(
         title: Text(
           "${widget.exerciseName} History",
+          softWrap: true, // app bars turn wrapping off
+          maxLines: 2,
           style: TextStyle(
             color: context.colors.textBlack,
             fontSize: ResponsiveHelper.sp(20),
@@ -92,6 +98,7 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
         backgroundColor: context.colors.backgroundGrey,
         elevation: 0,
         scrolledUnderElevation: 0,
+        toolbarHeight: 72, // room for a name on two lines
         leading: BouncingButton(
           onTap: () => context.pop(),
           child: Icon(Icons.arrow_back, color: context.colors.textBlack),
@@ -128,7 +135,7 @@ class _SeeAllHistoryScreenState extends State<SeeAllHistoryScreen> {
                 'time': e.log.time ?? e.log.weight.toInt(),
                 'isPR': prIds.contains(e.log.id) ? 1 : 0,
               }).toList(),
-              variant: variant,
+              variant: loggedVariant(set1.log, variant),
               workoutId: entry.key,
               date: workout.startTime,
               isWorkout: !workout.isStandalone,
