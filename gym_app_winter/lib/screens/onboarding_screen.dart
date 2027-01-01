@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:figma_squircle/figma_squircle.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/state/display_name.dart';
 
@@ -106,7 +107,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _finish() async {
-    final weight = double.tryParse(_weightController.text.trim());
+    final weight = parseBodyweight(_weightController.text);
     if (_weightController.text.trim().isNotEmpty && weight == null) return;
 
     _weightFocus.unfocus();
@@ -422,7 +423,7 @@ class _WeightPage extends StatelessWidget {
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d{0,3}\.?\d{0,1}')),
+              bodyweightInputFormatter,
             ],
             onSubmitted: (_) => onFinish(),
           ),

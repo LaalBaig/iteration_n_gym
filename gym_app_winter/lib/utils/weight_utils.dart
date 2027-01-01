@@ -19,6 +19,16 @@ double parseWeight(String text) {
   return double.tryParse(normal.endsWith('.') ? '${normal}0' : normal) ?? 0;
 }
 
+/// Bodyweight: up to 999.9, with a point or a comma.
+final bodyweightInputFormatter = FilteringTextInputFormatter.allow(RegExp(r'^\d{0,3}[.,]?\d{0,1}'));
+
+/// Reads what [bodyweightInputFormatter] lets through; null when there is no
+/// weight above 0.
+double? parseBodyweight(String text) {
+  final kg = parseWeight(text);
+  return kg > 0 ? kg : null;
+}
+
 final _weightPattern = RegExp(r'^\d*([.,]\d{0,2})?$');
 
 final weightInputFormatter = TextInputFormatter.withFunction(

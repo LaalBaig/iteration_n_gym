@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:figma_squircle/figma_squircle.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/palette/color_scheme.dart';
 import 'package:gym_app_winter/main.dart' as import_main;
 import 'package:gym_app_winter/database/database_service.dart';
@@ -126,7 +126,7 @@ class _ProfileTabState extends State<ProfileTab> {
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'^\d{0,3}\.?\d{0,1}')),
+            bodyweightInputFormatter,
           ],
           decoration: InputDecoration(
             hintText: '70.0',
@@ -164,7 +164,7 @@ class _ProfileTabState extends State<ProfileTab> {
         await Bodyweight.set(null);
         if (mounted) setState(() => _bodyweightKg = null);
       } else {
-        final parsed = double.tryParse(result);
+        final parsed = parseBodyweight(result);
         if (parsed != null) {
           await Bodyweight.set(parsed);
           if (mounted) setState(() => _bodyweightKg = parsed);

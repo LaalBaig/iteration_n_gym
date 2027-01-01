@@ -73,7 +73,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
     - **Fix in the app:** 15 of the 19 exercise names in `explore_routines_screen.dart` are not in `assets/exercises.json` ("Bench Press (Barbell)"). Logging one makes a second exercise with its own history and without muscles. The drawings use names from the list (`READY` in script 24). "Triceps Extension (Cable)" and "Overhead Press (Dumbbell)" have no exact match, so check those two. Routines and logs that users already have need a safe plan first.
 38. **Export (`N28`):** the same choices as now: all workouts or one exercise, CSV or JSON. The button says what the file contains ("Export 231 workouts"). The list shows only exercises with sets. The page says that the app cannot read the file back in, and JSON is no longer called a backup, because there is no import.
 39. **Onboarding (`N29`):** name, body weight, weekly goal (new, 3 days selected), then a last page with the empty week and the goal. The name and the body weight can be skipped; the app requires the name now. No purple glow.
-    - **Fix in the app:** the body weight field must accept a comma, here and in Profile. Now it accepts only a point, so 78,5 cannot be typed on a phone with a comma keyboard.
+    - **Done in the app (2027-01-01):** the body weight field accepts a comma, here and in Profile. Before, 78,5 became 785. Keep `bodyweightInputFormatter` and `parseBodyweight()` in the new screens.
 
 ## Proposed, not confirmed
 
