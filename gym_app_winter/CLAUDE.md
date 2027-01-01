@@ -6,6 +6,7 @@ Flutter workout-tracking app (iPhone-only release target). Local-first: all data
 
 - **[PROJECT_STATE.md](PROJECT_STATE.md)** — what's built, in progress, known issues, backlog, DB schema reference. **Update it when work lands** (add a row to "Current Branch Work", bump "Last updated" + session number).
 - **[CODEBASE_ROADMAP.md](CODEBASE_ROADMAP.md)** — architecture: `lib/` layout, route table, workout lifecycle, data flow.
+- **`../design/DESIGN.md`** — decisions, colours, sizes and drawings for the visual overhaul (FT-28 to FT-30). Read it before any UI work; not built yet.
 - `../design.md` (outside this folder, next to the Figma mockups) — a reference design system. Not what the app currently implements; don't apply it unless asked.
 
 The code is the source of truth. If a doc disagrees with the code, trust the code and fix the doc.
