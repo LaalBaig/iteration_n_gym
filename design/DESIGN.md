@@ -60,6 +60,9 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 30. **Add exercises (`N21`):** choose several exercises, then "Add 3 exercises" (the app adds one and closes). New: "Used recently", groups and a filter by muscle group, and search in muscle names too. The app has all this data. "Replace" still takes one tap. The same page serves an active workout and the Exercises tab; the question about a deleted exercise (`N21-Restore`) shows only there, as now.
 31. **Exercises tab (`N22`):** the order is by last use: Last 7 days, Last 4 weeks, Earlier, Not done yet. A row has the name, the muscles and the last date; "Yours" marks the user's own exercises. New: a filter by muscle group, and search in muscle names too. "+ Add" is small, at the top right, because logged exercises come into the list automatically; the large button shows only when the list is empty. Delete is a swipe with Undo. Recently deleted is a quiet button with a number, and shows only when it has something.
 32. **Your own exercise (`N23`):** "How you log it" is one choice (weight and reps, reps only, time) in place of "Exercise Type", "Advanced Options" and "Time-based?". The main muscle and the other muscles are chosen separately, and a body picture shows them. Name problems show below the name, with "Bring it back" for a deleted exercise. New: "Delete exercise" on the edit page (to Recently deleted, with Undo), and a question before changes are lost. During a workout with the exercise, the way to log it cannot change.
+33. **Body picture (`N24`):** the figure by Ryan Graves, in our colours, on Stats, the exercise page and the custom exercise. It replaces our own figure; the earlier rows `X1` to `X6` keep the old one. The shapes are in `design/drawings/body_graves.json`, one for each of our 22 muscles on the body, so the app needs no package. Some borders are our own and approximate: the middle and lower chest, Rhomboids, Rotator Cuff and Brachialis.
+    - **Licence:** CC BY 4.0. The app must show "Body picture by Ryan Graves, CC BY 4.0, modified", with links to the source and the licence (proposed place: Profile).
+    - **Before the release:** open the [original page](https://www.figma.com/community/file/1320468164820924031) and confirm the licence. Two packages (`muscle_mapper`, `flutter_body_atlas`) state it, but Figma blocks automatic access, so nobody has checked the page itself.
 
 ## Proposed, not confirmed
 
@@ -133,12 +136,12 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 ## How to change the drawings
 
 - Each script runs the one before it. Work in a copy, outside the repo. In an empty folder, with `R` as the path of the repo:
-  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 21_exercises.py`
-  This writes all 169 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules.
+  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/design/drawings/body_graves.json $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 22_body.py`
+  This writes 174 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules. The index has 178 screens: `N24-Body-C` and `N24-Body-D` are only on the page, because their sources are not in the repo.
 - `support.js` shows a drawing in Chrome without the live page. It is for local tests only: never send it to the page.
 - `python3 shots.py 844 N20-Routine-New-Dark N21-Add-Dark` makes `s.png`, a picture of the named screens (844 is the height; up to 6 at once works well).
 - `bash press.sh N20-Routine-New-Dark` presses the controls in order and reports errors, cut text and missing values. It can leave a page early (a Back button), so a low count means that not all controls were tested. Test the main path with separate steps too.
-- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 33320 and is 1990 high; start the next one at about y 35670, with its title 260 higher.
+- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 35670 and is 900 high; start the next one at about y 36930, with its title 260 higher.
 - The scripts share variable names, and later ones replace earlier ones (`S` is no longer the icon attributes after script 3). For new screens, start a new script and use `i2()` from script 8 for icons.
 - The owner can edit the page by hand. Before an update, read the live files and the live `canvas.json`, and keep every difference. Then send only the new files and the index.
 - The data in the drawings is an example.
