@@ -104,10 +104,11 @@ void main() {
   testWidgets('"Log Exercise" stores a timed set as time, and it shows in history', (tester) async {
     await pumpPage(tester);
     // One minute, entered as done.
-    await tester.tap(find.text('—').first);
+    await tester.ensureVisible(find.text('–').last);
+    await tester.tap(find.text('–').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_up).first);
-    await tester.pump();
+    await tester.drag(find.byKey(const ValueKey('minutes')), const Offset(0, -44));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Log as done'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Log Exercise'));
@@ -206,7 +207,7 @@ void main() {
     await settle(tester);
 
     expect((await row()).trackingType, 'Weight based');
-    expect(find.text('KG'), findsOneWidget); // the set card follows
+    expect(find.text('kg'), findsOneWidget); // the set card follows
     expect(find.textContaining('00:45'), findsWidgets); // the old set still reads as a time
     expect(find.text('Start logging to see progress'), findsOneWidget); // the chart starts again
     expect(tester.takeException(), isNull);

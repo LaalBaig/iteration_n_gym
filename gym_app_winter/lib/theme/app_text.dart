@@ -22,6 +22,7 @@ class AppText {
       );
 
   static TextStyle get number => _style(40, 40, FontWeight.w700, spacing: -1);
+  static TextStyle get largeNumber => _style(56, 56, FontWeight.w700, spacing: -2);
   static TextStyle get pageTitle => _style(34, 40, FontWeight.w700, spacing: -0.5);
   static TextStyle get section => _style(20, 26, FontWeight.w700);
   static TextStyle get row => _style(17, 22, FontWeight.w600);
@@ -39,6 +40,7 @@ class AppSize {
   static const double margin = 16;
   static const double section = 24;
   static const double cardRadius = 24;
+  static const double fieldRadius = 12;
   static const double sheetRadius = 32;
   static const double touch = 44;
   static const double row = 68;

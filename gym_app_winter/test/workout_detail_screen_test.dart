@@ -217,10 +217,10 @@ void main() {
 
   testWidgets('exercise notes can be edited on a past workout', (tester) async {
     await pumpRouted(tester);
-    await settle(tester, () => tester.tap(find.text('Add note...').first));
+    await settle(tester, () => tester.tap(find.text('Add note').first));
     await tester.pumpAndSettle();
     await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.maxLength == 200), 'Paused reps');
-    await settle(tester, () => tester.tap(find.widgetWithText(ElevatedButton, 'Save')));
+    await settle(tester, () => tester.tap(find.text('Save note')));
     await tester.pumpAndSettle();
     expect(find.text('Paused reps'), findsOneWidget);
 

@@ -604,14 +604,13 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           for (final exercise in _exercises)
             Padding(
               key: ValueKey(exercise.key),
-              padding: EdgeInsets.only(bottom: ResponsiveHelper.h(16)),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: LogSetCard(
                 exerciseName: exercise.name,
                 headerTitle: exercise.name,
                 variant: exercise.variant,
                 showLogButton: false,
                 showCheckmark: false,
-                fullWidth: true,
                 initialSets: exercise.sets,
                 onChanged: (sets) {
                   exercise.sets = sets;

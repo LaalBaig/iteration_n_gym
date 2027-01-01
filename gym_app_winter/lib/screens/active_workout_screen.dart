@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
-import 'package:gym_app_winter/widgets/log_set_card.dart';
-import 'package:gym_app_winter/widgets/bouncing_button.dart';
-import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
-import 'package:gym_app_winter/widgets/rest_timer_button.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/discard_workout_dialog.dart';
+import 'package:gym_app_winter/widgets/log_set_card.dart';
+import 'package:gym_app_winter/widgets/wheel_sheets.dart';
 
+/// The workout that is going on: its exercises in one list, and a bar at the
+/// bottom for what belongs to the moment (exercises, rest, a running set).
 class ActiveWorkoutScreen extends StatefulWidget {
   const ActiveWorkoutScreen({super.key});
 
@@ -20,806 +28,647 @@ class ActiveWorkoutScreen extends StatefulWidget {
 }
 
 class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
-  bool _isReordering = false;
-  final ScrollController _scrollController = ScrollController();
-  String? _newlyAddedExerciseId;
-  GlobalKey? _newlyAddedCardKey;
+  final _manager = WorkoutManager();
 
-  void _showComingSoon(BuildContext ctx) {
-    final colorScheme = Theme.of(ctx).colorScheme;
-    showModalBottomSheet(
-      context: ctx,
-      backgroundColor: colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ResponsiveHelper.w(20)),
-        ),
-      ),
-      builder: (_) => Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: ResponsiveHelper.w(24),
-          vertical: ResponsiveHelper.h(36),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.construction_rounded,
-              size: ResponsiveHelper.w(48),
-              color: colorScheme.primary,
-            ),
-            SizedBox(height: ResponsiveHelper.h(16)),
-            Text(
-              'Coming Soon',
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(22),
-                fontWeight: FontWeight.w700,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            SizedBox(height: ResponsiveHelper.h(8)),
-            Text(
-              'Workout settings are on the way.',
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(15),
-                color: colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            SizedBox(height: ResponsiveHelper.h(24)),
-          ],
-        ),
-      ),
-    );
-  }
+  /// One per exercise id, to scroll to its card and to keep it when the
+  /// order changes.
+  final Map<String, GlobalKey> _cardKeys = {};
+  String? _newExerciseId;
 
-  void _navigateToAddExercise() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    await Future.delayed(const Duration(milliseconds: 50));
-    if (!mounted) return;
-    final result = await context.push('/add_exercise?mode=workout');
-    if (result != null) {
-      Exercise? exercise;
-      if (result is Exercise) {
-        exercise = result;
-      } else if (result is CatalogExercise) {
-        exercise = Exercise(
-          id: result.id,
-          name: result.name,
-          category: result.category,
-          lastLog: '',
-          exerciseType: result.exerciseType,
-          trackingType: result.trackingType,
-        );
-      }
-      if (exercise != null) {
-        final alreadyExists = WorkoutManager().activeExercises.any(
-          (e) => e.name == exercise!.name,
-        );
-        if (alreadyExists) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text("${exercise.name} is already in the list"),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        } else {
-          setState(() {
-            _newlyAddedExerciseId = exercise!.id;
-            _newlyAddedCardKey = GlobalKey();
-          });
-          WorkoutManager().addExercise(exercise);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (_newlyAddedCardKey?.currentContext != null) {
-              Scrollable.ensureVisible(
-                _newlyAddedCardKey!.currentContext!,
-                alignment: 0.4,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOut,
-              );
-            }
-            _newlyAddedExerciseId = null;
-          });
-        }
-      }
-    }
-  }
+  /// From the bottom of the page to a message: just above the bar.
+  double _messageBottom = AppSize.margin;
 
   @override
   void initState() {
     super.initState();
-    // Ensure workout is started in manager if it isn't, after build
-    if (!WorkoutManager().isActive) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        WorkoutManager().startWorkout();
-      });
+    if (!_manager.isActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _manager.startWorkout());
     }
   }
 
   @override
   void dispose() {
     FocusManager.instance.primaryFocus?.unfocus();
-    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _minimize() {
+    FocusScope.of(context).unfocus();
+    _manager.minimize();
+    MainScreen.activeTabNotifier.value = 0;
+    _leave();
+  }
+
+  void _leave() => context.canPop() ? context.pop() : context.go('/');
+
+  void _finish() {
+    FocusScope.of(context).unfocus();
+    _manager.stopSetTimers();
+    if (_manager.completedSetsCount == 0) {
+      showAppMessage(context, 'Nothing to save yet. Tick or fill in a set first.', bottom: _messageBottom);
+      return;
+    }
+    context.push('/save_workout');
+  }
+
+  Future<void> _discard() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (await showDiscardWorkoutDialog(context) != true) return;
+    await _manager.discardWorkout();
+    if (mounted) _leave();
+  }
+
+  Future<void> _changeStart() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final start = _manager.startTime;
+    if (start == null) return;
+    final picked = await showStartTimeSheet(context, start);
+    if (picked != null) _manager.setStartTime(picked);
+  }
+
+  /// Lets the user pick an exercise that is not in the workout yet.
+  Future<Exercise?> _pickExercise() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (!mounted) return null;
+    final result = await context.push('/add_exercise?mode=workout');
+    final exercise = switch (result) {
+      Exercise() => result,
+      CatalogExercise() => Exercise(
+          id: result.id,
+          name: result.name,
+          category: result.category,
+          lastLog: '',
+          exerciseType: result.exerciseType,
+          trackingType: result.trackingType,
+        ),
+      _ => null,
+    };
+    if (exercise == null || !mounted) return null;
+    if (_manager.activeExercises.any((e) => e.name == exercise.name)) {
+      showAppMessage(context, '${exercise.name} is already in this workout', bottom: _messageBottom);
+      return null;
+    }
+    return exercise;
+  }
+
+  Future<void> _addExercise() async {
+    final exercise = await _pickExercise();
+    if (exercise == null) return;
+    _newExerciseId = exercise.id;
+    _manager.addExercise(exercise);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _newExerciseId = null;
+      _showCard(exercise.id);
+    });
+  }
+
+  Future<void> _replaceExercise(String oldName) async {
+    final exercise = await _pickExercise();
+    if (exercise != null) _manager.replaceExercise(oldName, exercise);
+  }
+
+  void _removeExercise(String name) {
+    final undo = _manager.removeExercise(name);
+    showAppMessage(context, '$name removed', bottom: _messageBottom, onUndo: undo);
+  }
+
+  void _showCard(String exerciseId) {
+    final card = _cardKeys[exerciseId]?.currentContext;
+    if (card == null) return;
+    Scrollable.ensureVisible(card, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+  }
+
+  Future<void> _openExercises() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final choice = await showAppSheet<Object>(
+      context,
+      title: 'Exercises',
+      scrolls: false,
+      children: (sheetContext) => [
+        Flexible(child: _ExerciseOrder(onTap: (exercise) => Navigator.pop(sheetContext, exercise))),
+        AppButton(
+          label: 'Add exercise',
+          icon: Icons.add_rounded,
+          expand: true,
+          height: AppSize.mainButton,
+          onTap: () => Navigator.pop(sheetContext, true),
+        ),
+      ],
+    );
+    if (!mounted) return;
+    if (choice is Exercise) _showCard(choice.id);
+    if (choice == true) _addExercise();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final p = context.palette;
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final barHeight = 12 + AppSize.mainButton + MediaQuery.viewPaddingOf(context).bottom.clamp(AppSize.margin, 34.0);
+    _messageBottom = typing ? AppSize.margin : barHeight + 8;
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        FocusScope.of(context).unfocus();
-        WorkoutManager().minimize();
-        MainScreen.activeTabNotifier.value = 0; // lead to workouts tab
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go('/');
-        }
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _minimize();
       },
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: Scaffold(
-          backgroundColor: theme.scaffoldBackgroundColor,
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            backgroundColor: theme.scaffoldBackgroundColor,
-            scrolledUnderElevation: 0,
-            elevation: 0,
-            titleSpacing: 16,
-            title: _isReordering
-                ? Text(
-                    "Reorder Exercises",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(20),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  )
-                : BouncingButton(
-                    onTap: () {
-                      FocusScope.of(context).unfocus();
-                      WorkoutManager().minimize();
-                      MainScreen.activeTabNotifier.value =
-                          0; // lead to workouts tab
-                      if (context.canPop()) {
-                        context.pop();
-                      } else {
-                        context.go('/');
-                      }
-                    },
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          color: colorScheme.onSurface,
-                        ),
-                        SizedBox(width: ResponsiveHelper.w(8)),
-                        Text(
-                          "Log Workout",
-                          style: TextStyle(
-                            color: colorScheme.onSurface,
-                            fontSize: ResponsiveHelper.sp(20),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-            actions: _isReordering
-                ? [
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: ResponsiveHelper.w(16.0),
-                        vertical: ResponsiveHelper.h(8.0),
-                      ),
-                      child: ElevatedButton(
-                        onPressed: () {
-                          setState(() {
-                            _isReordering = false;
-                          });
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.primary,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ResponsiveHelper.w(8),
-                            ),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: ResponsiveHelper.w(16),
-                          ),
-                        ),
-                        child: Text(
-                          "Done",
-                          style: TextStyle(
-                            color: colorScheme.onPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: ResponsiveHelper.sp(16),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ]
-                : [
-                    const RestTimerButton(),
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: ResponsiveHelper.w(16.0),
-                        vertical: ResponsiveHelper.h(8.0),
-                      ),
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final manager = WorkoutManager();
-                          FocusScope.of(context).unfocus();
-                          manager.stopSetTimers();
-                          if (manager.completedSetsCount == 0) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  "Nothing to save yet. Tick or fill in a set first.",
-                                ),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                            return;
-                          }
-
-                          if (!context.mounted) return;
-                          context.push('/save_workout');
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.primary,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ResponsiveHelper.w(8),
-                            ),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: ResponsiveHelper.w(16),
-                          ),
-                        ),
-                        child: Text(
-                          "Finish",
-                          style: TextStyle(
-                            color: colorScheme.onPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: ResponsiveHelper.sp(16),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-          ),
-          body: ListenableBuilder(
-            listenable: WorkoutManager(),
-            builder: (context, _) {
-              final manager = WorkoutManager();
-              final workoutExercises = manager.activeExercises;
-
-              if (_isReordering) {
-                return SafeArea(
-                  child: ReorderableListView.builder(
-                    buildDefaultDragHandles: false,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: ResponsiveHelper.w(24.0),
-                      vertical: ResponsiveHelper.h(16.0),
-                    ),
-                    itemCount: workoutExercises.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      manager.reorderExercises(oldIndex, newIndex);
-                    },
-                    itemBuilder: (context, index) {
-                      final exercise = workoutExercises[index];
-                      return Material(
-                        key: ValueKey(exercise.id),
-                        color: Colors.transparent,
-                        child: Card(
-                          margin: EdgeInsets.only(bottom: 12.0),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ResponsiveHelper.w(12),
-                            ),
-                            side: BorderSide(
-                              color: colorScheme.outlineVariant,
-                              width: 1.0,
-                            ),
-                          ),
-                          color: colorScheme.surface,
-                          child: ListTile(
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: ResponsiveHelper.w(16.0),
-                              vertical: ResponsiveHelper.h(8.0),
-                            ),
-                            title: Text(
-                              exercise.name,
-                              style: TextStyle(
-                                fontSize: ResponsiveHelper.sp(16),
-                                fontWeight: FontWeight.bold,
-                                color: colorScheme.onSurface,
-                              ),
-                            ),
-                            subtitle: Text(
-                              exercise.category,
-                              style: TextStyle(
-                                fontSize: ResponsiveHelper.sp(12),
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            trailing: ReorderableDragStartListener(
-                              index: index,
-                              child: Icon(
-                                Icons.drag_handle,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                );
-              }
-
-              return SafeArea(
-                child: Column(
+          backgroundColor: p.page,
+          body: SafeArea(
+            bottom: false,
+            child: ListenableBuilder(
+              listenable: _manager,
+              builder: (context, _) {
+                final exercises = _manager.activeExercises;
+                return Column(
                   children: [
-                    Divider(
-                      color: colorScheme.outlineVariant,
-                      thickness: 1,
-                      height: 1,
+                    _Header(
+                      onMinimize: _minimize,
+                      onChangeStart: _changeStart,
+                      onFinish: exercises.isEmpty ? null : _finish,
                     ),
-                    // Summary Row
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: ResponsiveHelper.w(24.0),
-                        vertical: ResponsiveHelper.h(16),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Expanded(
+                      child: Stack(
                         children: [
-                          InkWell(
-                            onTap: _editStartTime,
-                            borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
-                            child: _buildSummaryItem(
-                              "Duration",
-                              manager.formattedDuration,
-                              true,
+                          Positioned.fill(
+                            child: exercises.isEmpty
+                                ? _buildEmpty(typing ? 0 : barHeight)
+                                : _buildList(exercises, typing ? 0 : barHeight),
+                          ),
+                          // With the keyboard open the sets need the room.
+                          if (!typing)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: _BottomBar(
+                                height: barHeight,
+                                onExercises: _openExercises,
+                                onAdd: exercises.isEmpty ? _addExercise : null,
+                              ),
                             ),
-                          ),
-                          _buildSummaryItem(
-                            "Volume",
-                            "${manager.totalVolume.round()} kg",
-                            false,
-                          ),
-                          _buildSummaryItem(
-                            "Sets",
-                            manager.completedSetsCount.toString(),
-                            false,
-                          ),
                         ],
                       ),
                     ),
-                    Divider(
-                      color: colorScheme.outlineVariant,
-                      thickness: 1,
-                      height: 1,
-                    ),
-
-                    Expanded(
-                      child: workoutExercises.isEmpty
-                          ? _buildEmptyState()
-                          : _buildWorkoutList(workoutExercises),
-                    ),
                   ],
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
 
-  Future<void> _editStartTime() async {
-    final manager = WorkoutManager();
-    final start = manager.startTime;
-    if (start == null) return;
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(start),
-      helpText: "WORKOUT STARTED AT",
+  Widget _buildEmpty(double barHeight) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(24, 0, 24, barHeight),
+        child: Column(
+          children: [
+            Semantics(header: true, child: Text('What do you train first?', style: AppText.section)),
+            const SizedBox(height: 8),
+            Text(
+              'Add an exercise to log your first set.\nThe workout time is already running.',
+              textAlign: TextAlign.center,
+              style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+            ),
+            const SizedBox(height: 20),
+            _buildDiscard(),
+          ],
+        ),
+      ),
     );
-    if (picked == null) return;
-    var newStart = DateTime(start.year, start.month, start.day, picked.hour, picked.minute);
-    // A time later than now means the session began before midnight.
-    if (newStart.isAfter(DateTime.now())) {
-      newStart = newStart.subtract(const Duration(days: 1));
-    }
-    manager.setStartTime(newStart);
   }
 
-  Widget _buildEmptyState() {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+  Widget _buildDiscard() => AppButton(
+        label: 'Discard workout',
+        kind: AppButtonKind.plain,
+        danger: true,
+        onTap: _discard,
+      );
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0)),
+  Widget _buildList(List<Exercise> exercises, double barHeight) {
+    _cardKeys.removeWhere((id, _) => !exercises.any((e) => e.id == id));
+    // Not a lazy list: the sheet with the exercises can jump to every card.
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, barHeight + 24),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Spacer(),
-          // Empty State Graphic
-          FaIcon(
-            FontAwesomeIcons.dumbbell,
-            size: ResponsiveHelper.w(60),
-            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-          SizedBox(height: ResponsiveHelper.h(24)),
-          Text(
-            "Get started",
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(20),
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          SizedBox(height: ResponsiveHelper.h(8)),
-          Text(
-            "Add an exercise to start your workout",
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(16),
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-
-          Spacer(),
-
-          // Action Buttons
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _navigateToAddExercise,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colorScheme.primary,
-                padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(16)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
+          for (final exercise in exercises)
+            Padding(
+              key: _cardKeys.putIfAbsent(exercise.id, GlobalKey.new),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: LogSetCard(
+                // A renamed exercise keeps its id, but not its name.
+                key: ValueKey(exercise.name),
+                exerciseName: exercise.name,
+                headerTitle: exercise.name,
+                variant: variantFor(
+                  trackingType: exercise.trackingType,
+                  exerciseType: exercise.exerciseType,
+                  category: exercise.category,
                 ),
-                elevation: 0,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.add, color: colorScheme.onPrimary),
-                  SizedBox(width: ResponsiveHelper.w(8)),
-                  Text(
-                    "Add Exercise",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onPrimary,
-                    ),
-                  ),
-                ],
+                showLogButton: false,
+                isHighlighted: exercise.id == _newExerciseId,
+                messageBottom: _messageBottom,
+                onAddSet: () {},
+                onFinish: (_) {},
+                onReorder: _openExercises,
+                onReplace: () => _replaceExercise(exercise.name),
+                onRemove: () => _removeExercise(exercise.name),
               ),
             ),
+          const SizedBox(height: 4),
+          AppButton(
+            label: 'Add exercise',
+            icon: Icons.add_rounded,
+            kind: AppButtonKind.card,
+            expand: true,
+            height: 52,
+            onTap: _addExercise,
           ),
-          SizedBox(height: ResponsiveHelper.h(12)),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () => _showComingSoon(context),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.surfaceContainerHighest,
-                    padding: EdgeInsets.symmetric(
-                      vertical: ResponsiveHelper.h(16),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        ResponsiveHelper.w(12),
-                      ),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    "Settings",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: ResponsiveHelper.w(12)),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    FocusManager.instance.primaryFocus?.unfocus();
-                    final confirm = await showDiscardWorkoutDialog(context);
-                    if (confirm == true && mounted) {
-                      await WorkoutManager().discardWorkout();
-                      if (mounted) {
-                        context.pop();
-                      }
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.surfaceContainerHighest,
-                    padding: EdgeInsets.symmetric(
-                      vertical: ResponsiveHelper.h(16),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        ResponsiveHelper.w(12),
-                      ),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    "Discard Workout",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.error,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: ResponsiveHelper.h(24)),
+          const SizedBox(height: 8),
+          _buildDiscard(),
         ],
       ),
     );
   }
+}
 
-  Widget _buildWorkoutList(List<Exercise> workoutExercises) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+/// Minimize, the running time (tap to correct the start), and Finish.
+class _Header extends StatelessWidget {
+  const _Header({required this.onMinimize, required this.onChangeStart, required this.onFinish});
 
-    return ListView.builder(
-      controller: _scrollController,
-      padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(24.0)),
-      itemCount: workoutExercises.length + 1,
-      itemBuilder: (itemContext, index) {
-        if (index == workoutExercises.length) {
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0)),
-            child: Column(
-              children: [
-                SizedBox(height: ResponsiveHelper.h(16)),
-                // Action Buttons below the list
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _navigateToAddExercise,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: theme.scaffoldBackgroundColor,
-                      padding: EdgeInsets.symmetric(
-                        vertical: ResponsiveHelper.h(16),
+  final VoidCallback onMinimize;
+  final VoidCallback onChangeStart;
+  final VoidCallback? onFinish;
+
+  static const _sideWidth = 84.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final manager = WorkoutManager();
+    final sets = manager.completedSetsCount;
+    final volume = manager.totalVolume;
+    final totals = sets == 0
+        ? 'No sets yet'
+        : [
+            sets == 1 ? '1 set' : '$sets sets',
+            if (volume > 0) '${formatStatNumber(volume)} kg',
+          ].join(' · ');
+    final clock = manager.formattedDuration;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, 4),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _sideWidth,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AppIconButton(
+                icon: Icons.keyboard_arrow_down_rounded,
+                semanticLabel: 'Minimize workout',
+                onTap: onMinimize,
+              ),
+            ),
+          ),
+          Expanded(
+            child: BouncingButton(
+              onTap: onChangeStart,
+              semanticLabel: 'Workout time $clock, $totals. Change start time',
+              child: SizedBox(
+                height: AppSize.touch,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: 18), // as wide as the pencil, so the time is centred
+                          Text(
+                            clock,
+                            style: AppText.section.copyWith(
+                              height: 24 / 20,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.edit_outlined, size: 14, color: p.secondary),
+                        ],
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          ResponsiveHelper.w(12),
-                        ),
-                        side: BorderSide(
-                          color: colorScheme.primary,
-                          width: 1.5,
-                        ),
-                      ),
-                      elevation: 0,
+                      Text(totals, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _sideWidth,
+            child: onFinish == null
+                ? null
+                : Align(
+                    alignment: Alignment.centerRight,
+                    // Large text must not break the word.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: AppButton(label: 'Finish', semanticLabel: 'Finish workout', onTap: onFinish),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The bar at the bottom. What it offers follows the moment: the exercises
+/// and a rest, the rest that runs, or the timed set that runs.
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({required this.height, required this.onExercises, this.onAdd});
+
+  final double height;
+  final VoidCallback onExercises;
+
+  /// Set while there are no exercises: then this is the only choice.
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const BottomFade(),
+        Container(
+          height: height,
+          alignment: Alignment.topCenter,
+          color: context.palette.page,
+          padding: const EdgeInsets.fromLTRB(AppSize.margin, 12, AppSize.margin, 0),
+          child: SizedBox(
+            height: AppSize.mainButton,
+            child: ListenableBuilder(listenable: RestTimerNotifier(), builder: _buildContent),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildContent(BuildContext context, Widget? _) {
+    final rest = RestTimerNotifier();
+    if (onAdd != null) {
+      return AppButton(
+        label: 'Add exercise',
+        icon: Icons.add_rounded,
+        kind: AppButtonKind.main,
+        expand: true,
+        height: AppSize.mainButton,
+        onTap: onAdd,
+      );
+    }
+    final step = WorkoutManager().currentStep;
+    final running = step != null && step.isRunning ? step : null;
+    if (running == null && !rest.isRunning) {
+      return Row(
+        children: [
+          Expanded(
+            child: AppButton(
+              label: 'Exercises',
+              icon: Icons.format_list_bulleted_rounded,
+              expand: true,
+              height: AppSize.mainButton,
+              onTap: onExercises,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: AppButton(
+              label: 'Rest',
+              icon: Icons.timer_outlined,
+              semanticLabel: 'Start rest timer',
+              expand: true,
+              height: AppSize.mainButton,
+              onTap: rest.start,
+            ),
+          ),
+        ],
+      );
+    }
+    final p = context.palette;
+    return Row(
+      children: [
+        BouncingButton(
+          onTap: onExercises,
+          semanticLabel: 'Exercises',
+          child: Container(
+            width: AppSize.mainButton,
+            height: AppSize.mainButton,
+            decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
+            child: Icon(Icons.format_list_bulleted_rounded, size: 24, color: p.text),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: running != null ? _StopSet(step: running) : const _RestPill()),
+      ],
+    );
+  }
+}
+
+class _StopSet extends StatelessWidget {
+  const _StopSet({required this.step});
+
+  final WorkoutStep step;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final name = step.exercise.name;
+    final target = (step.set['targetTime'] as int?) ?? 0;
+    return BouncingButton(
+      onTap: () {
+        HapticFeedback.lightImpact();
+        WorkoutManager().perform(WorkoutAction.stop, name, step.index);
+      },
+      child: Container(
+        height: AppSize.mainButton,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: ShapeDecoration(color: p.main, shape: const StadiumBorder()),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              'Stop $name, set ${step.index + 1}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.button.copyWith(color: p.onMain),
+            ),
+            if (target > 0)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Stops by itself at ${formatClock(target)}',
+                  style: AppText.secondary.copyWith(height: 18 / 14, color: p.onMain),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RestPill extends StatelessWidget {
+  const _RestPill();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final rest = RestTimerNotifier();
+    Widget adjust(int seconds) => BouncingButton(
+          onTap: () => rest.adjust(seconds),
+          semanticLabel: '${seconds.abs()} seconds ${seconds < 0 ? 'less' : 'more'}',
+          child: SizedBox(
+            width: AppSize.touch,
+            height: AppSize.touch,
+            child: Center(
+              child: Text(
+                '${seconds < 0 ? '−' : '+'}${seconds.abs()}',
+                style: AppText.link.copyWith(fontWeight: FontWeight.w700, color: p.text),
+              ),
+            ),
+          ),
+        );
+    return Container(
+      height: AppSize.mainButton,
+      clipBehavior: Clip.antiAlias,
+      decoration: ShapeDecoration(color: p.raised, shape: const StadiumBorder()),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: (rest.remainingTime / rest.totalTime).clamp(0.0, 1.0),
+              heightFactor: 1,
+              child: ColoredBox(color: p.heat[1]),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(left: AppText.scaled(20), right: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.add, color: colorScheme.primary),
-                        SizedBox(width: ResponsiveHelper.w(8)),
                         Text(
-                          "Add Exercise",
-                          style: TextStyle(
-                            fontSize: ResponsiveHelper.sp(16),
-                            fontWeight: FontWeight.w600,
-                            color: colorScheme.primary,
+                          formatClock(rest.remainingTime),
+                          style: AppText.section.copyWith(
+                            height: 24 / 20,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                        Text('Rest', style: AppText.label.copyWith(fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
                 ),
-                SizedBox(height: ResponsiveHelper.h(12)),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () => _showComingSoon(itemContext),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.surfaceContainerHighest,
-                          padding: EdgeInsets.symmetric(
-                            vertical: ResponsiveHelper.h(16),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ResponsiveHelper.w(12),
-                            ),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          "Settings",
-                          style: TextStyle(
-                            fontSize: ResponsiveHelper.sp(16),
-                            fontWeight: FontWeight.w600,
-                            color: colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: ResponsiveHelper.w(12)),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          FocusManager.instance.primaryFocus?.unfocus();
-                          final confirm = await showDiscardWorkoutDialog(
-                            itemContext,
-                          );
-                          if (confirm == true && itemContext.mounted) {
-                            await WorkoutManager().discardWorkout();
-                            if (itemContext.mounted) {
-                              itemContext.pop();
-                            }
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.surfaceContainerHighest,
-                          padding: EdgeInsets.symmetric(
-                            vertical: ResponsiveHelper.h(16),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ResponsiveHelper.w(12),
-                            ),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          "Discard Workout",
-                          style: TextStyle(
-                            fontSize: ResponsiveHelper.sp(16),
-                            fontWeight: FontWeight.w600,
-                            color: colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: ResponsiveHelper.h(24)),
-                // Extra bottom spacing to allow scrolling the last exercise card to the top
-                SizedBox(height: MediaQuery.of(itemContext).size.height * 0.8),
+                adjust(-15),
+                adjust(15),
+                const SizedBox(width: 4),
+                AppButton(label: 'Skip', semanticLabel: 'Skip rest', kind: AppButtonKind.main, onTap: rest.cancel),
               ],
             ),
-          );
-        }
-
-        final exercise = workoutExercises[index];
-        LogSetCardVariant variant = LogSetCardVariant.weighted;
-        final tType = exercise.trackingType?.toLowerCase();
-        final eType = exercise.exerciseType?.toLowerCase();
-        final cat = exercise.category.toLowerCase();
-
-        if (tType == 'time based' ||
-            tType == 'timed' ||
-            cat == 'timed' ||
-            cat == 'cardio') {
-          variant = LogSetCardVariant.timed;
-        } else if (eType == 'bodyweight' || cat == 'bodyweight') {
-          variant = LogSetCardVariant.bodyweight;
-        }
-
-        return Padding(
-          key: exercise.id == _newlyAddedExerciseId ? _newlyAddedCardKey : null,
-          padding: EdgeInsets.only(bottom: ResponsiveHelper.h(16)),
-          child: LogSetCard(
-            key: ValueKey(exercise.id),
-            fullWidth: true,
-            exerciseName: exercise.name,
-            variant: variant,
-            showLogButton: false,
-            headerTitle: exercise.name,
-            isHighlighted: exercise.id == _newlyAddedExerciseId,
-            onAddSet: () {},
-            onFinish: (sets) {},
-            onRemove: () {
-              WorkoutManager().removeExercise(exercise.name);
-            },
-            onReplace: () async {
-              FocusManager.instance.primaryFocus?.unfocus();
-              await Future.delayed(const Duration(milliseconds: 50));
-              if (!itemContext.mounted) return;
-              final result = await itemContext.push(
-                '/add_exercise?mode=workout',
-              );
-              if (result != null) {
-                Exercise? newExercise;
-                if (result is Exercise) {
-                  newExercise = result;
-                } else if (result is CatalogExercise) {
-                  newExercise = Exercise(
-                    id: result.id,
-                    name: result.name,
-                    category: result.category,
-                    lastLog: '',
-                    exerciseType: result.exerciseType,
-                    trackingType: result.trackingType,
-                  );
-                }
-                if (newExercise != null) {
-                  final alreadyExists = WorkoutManager().activeExercises.any(
-                    (e) => e.name == newExercise!.name,
-                  );
-                  if (alreadyExists) {
-                    ScaffoldMessenger.of(itemContext).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          "${newExercise.name} is already in the list",
-                        ),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  } else {
-                    WorkoutManager().replaceExercise(
-                      exercise.name,
-                      newExercise,
-                    );
-                  }
-                }
-              }
-            },
-            onReorder: () {
-              setState(() {
-                _isReordering = true;
-              });
-            },
           ),
-        );
-      },
+        ],
+      ),
     );
   }
+}
 
-  Widget _buildSummaryItem(String title, String value, bool isBlue) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(12),
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
+/// The exercises in their order: tap to go to one, drag the handle to move it.
+class _ExerciseOrder extends StatelessWidget {
+  const _ExerciseOrder({required this.onTap});
+
+  final ValueChanged<Exercise> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final manager = WorkoutManager();
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) => ReorderableListView.builder(
+        shrinkWrap: true,
+        buildDefaultDragHandles: false,
+        itemCount: manager.activeExercises.length,
+        onReorderStart: (_) => HapticFeedback.selectionClick(),
+        onReorderItem: manager.reorderExercises,
+        proxyDecorator: (child, _, _) => Material(
+          color: p.raised,
+          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
+          child: child,
         ),
-        SizedBox(height: ResponsiveHelper.h(4)),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(18),
-            fontWeight: FontWeight.w600,
-            color: isBlue ? colorScheme.primary : colorScheme.onSurface,
-          ),
-        ),
-      ],
+        itemBuilder: (context, index) {
+          final exercise = manager.activeExercises[index];
+          final sets = manager.getLogsForExercise(exercise.name) ?? const [];
+          final allDone = sets.isNotEmpty && sets.every((s) => s['isCompleted'] == 1);
+          final progress = manager.progressOf(exercise.name);
+          return Row(
+            key: ValueKey(exercise.id),
+            children: [
+              Expanded(
+                child: BouncingButton(
+                  onTap: () => onTap(exercise),
+                  semanticLabel: 'Go to ${exercise.name}, $progress',
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: AppSize.row),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(exercise.name, style: AppText.row),
+                              Text(
+                                progress,
+                                style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (allDone) Icon(Icons.check_rounded, size: 20, color: p.purple),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              ReorderableDragStartListener(
+                index: index,
+                child: Semantics(
+                  label: 'Move ${exercise.name}',
+                  child: SizedBox(
+                    width: AppSize.touch,
+                    height: AppSize.row,
+                    child: Icon(Icons.drag_handle_rounded, size: 24, color: p.secondary),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

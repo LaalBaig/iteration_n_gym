@@ -1,17 +1,24 @@
 import 'dart:async';
-import 'package:gym_app_winter/utils/weight_utils.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:gym_app_winter/widgets/confirm_log.dart';
-import 'package:gym_app_winter/widgets/bouncing_button.dart';
-import 'package:gym_app_winter/state/workout_manager.dart';
-import 'package:gym_app_winter/state/rest_timer_notifier.dart';
-import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/state/rest_timer_notifier.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/pr_utils.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:gym_app_winter/widgets/confirm_log.dart';
+import 'package:gym_app_winter/widgets/swipe_to_remove.dart';
+import 'package:gym_app_winter/widgets/wheel_sheets.dart';
 
 enum LogSetCardVariant {
   weighted,
@@ -34,11 +41,12 @@ class LogSetCard extends StatefulWidget {
   final List<Map<String, dynamic>>? initialSets;
   final ValueChanged<List<Map<String, dynamic>>>? onChanged;
   final bool showCheckmark;
+
+  /// Just added: the first field gets the keyboard.
   final bool isHighlighted;
 
-  /// Edge-to-edge layout: no rounded corners or side borders, tighter side
-  /// padding, so set rows get the full screen width.
-  final bool fullWidth;
+  /// From the bottom of the page to messages, to keep clear of a fixed bar.
+  final double messageBottom;
 
   /// Editing outside an active workout (with [onChanged]): the exercise note
   /// to start from, and where edits to it go. Without [onNoteChanged] the
@@ -61,7 +69,7 @@ class LogSetCard extends StatefulWidget {
     this.onChanged,
     this.showCheckmark = true,
     this.isHighlighted = false,
-    this.fullWidth = false,
+    this.messageBottom = AppSize.margin,
     this.note,
     this.onNoteChanged,
   });
@@ -82,6 +90,9 @@ class _SetData {
 
   /// Skipped from the live notification. Ticking or editing undoes it.
   bool isSkipped = false;
+
+  /// Typed in but not ticked: it counts all the same.
+  bool get isTyped => !isCompleted && !isSuggestion && !isRunning && (reps > 0 || durationMs >= 1000);
 
   void markTouched() {
     isPrefilled = false;
@@ -123,7 +134,7 @@ class _SetData {
     }
     isRunning = true;
     timerStartTime = DateTime.now();
-    stopwatchTimer = Timer.periodic(const Duration(milliseconds: 10), (timer) {
+    stopwatchTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       final now = DateTime.now();
       final elapsed = now.difference(timerStartTime!).inMilliseconds;
       durationMs = timeBeforeStartMs + elapsed;
@@ -139,28 +150,6 @@ class _SetData {
     stopwatchTimer?.cancel();
     stopwatchTimer = null;
     timeBeforeStartMs = durationMs;
-  }
-
-  void resetTimer(VoidCallback onTick) {
-    stopTimer();
-    durationMs = 0;
-    timeBeforeStartMs = 0;
-    onTick();
-  }
-
-  /// "01:30"
-  String formatTarget() {
-    final minutes = (targetMs ~/ 60000).toString().padLeft(2, '0');
-    final seconds = ((targetMs % 60000) ~/ 1000).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
-
-  String formatDuration() {
-    if (durationMs <= 0) return '—';
-    final minutes = (durationMs ~/ 60000).toString().padLeft(2, '0');
-    final seconds = ((durationMs % 60000) ~/ 1000).toString().padLeft(2, '0');
-    final centiseconds = ((durationMs % 1000) ~/ 10).toString().padLeft(2, '0');
-    return '$minutes:$seconds.$centiseconds';
   }
 
   void dispose() {
@@ -180,13 +169,16 @@ class _LogSetCardState extends State<LogSetCard> {
   /// Live workout only: the last note left on this exercise, shown greyed
   /// out while this session's note is empty.
   String? _lastNote;
-  final TextEditingController _noteController = TextEditingController();
+
+  /// The row whose "Remove" shows.
+  _SetData? _openRow;
+
+  /// Removed sets, kept for Undo.
+  final List<_SetData> _removed = [];
 
   /// Every saved set of this exercise; null until loaded, so no badge
   /// flashes up before there is something to compare with.
   PrTracker? _savedPrs;
-
-  bool _highlighted = false;
 
   /// The live active-workout card (not the routine builder or the standalone
   /// "Log Exercise" page). Only here is a set's completion tracked per row —
@@ -208,16 +200,6 @@ class _LogSetCardState extends State<LogSetCard> {
   @override
   void initState() {
     super.initState();
-    _highlighted = widget.isHighlighted;
-    if (_highlighted) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          setState(() {
-            _highlighted = false;
-          });
-        }
-      });
-    }
     _loadPreviousLogs();
     if (widget.onChanged == null) {
       WorkoutManager().setTimersStopped.addListener(_onSetTimersStopped);
@@ -250,32 +232,7 @@ class _LogSetCardState extends State<LogSetCard> {
       // Check if there are existing active workout sets for this exercise
       final activeSets = WorkoutManager().getLogsForExercise(widget.exerciseName);
       if (activeSets != null && activeSets.isNotEmpty) {
-        for (var setMap in activeSets) {
-          double w = setWeight(setMap);
-          int r = (setMap['reps'] as int?) ?? 0;
-          bool completed = (setMap['isCompleted'] as int?) == 1;
-
-          final setData = _createSetData(weight: w, reps: r);
-          setData.isCompleted = completed;
-          setData.isPrefilled = (setMap['isPrefilled'] as int?) == 1;
-          setData.isSkipped = (setMap['isSkipped'] as int?) == 1;
-          if (widget.variant == LogSetCardVariant.timed) {
-            int w = (setMap['time'] as int?) ?? setWeight(setMap).toInt();
-            setData.durationMs = w * 1000;
-            setData.timeBeforeStartMs = w * 1000;
-            setData.targetMs = ((setMap['targetTime'] as int?) ?? 0) * 1000;
-            final runningSince = setMap['runningSinceMs'] as int?;
-            if (runningSince != null) {
-              final elapsed = DateTime.now().millisecondsSinceEpoch - runningSince;
-              setData.durationMs = elapsed;
-              setData.timeBeforeStartMs = elapsed;
-              setData.startTimer(() {
-                if (mounted) setState(() {});
-              });
-            }
-          }
-          _sets.add(setData);
-        }
+        _sets.addAll(activeSets.map(_fromMap));
       } else {
         // Add initial set
         _sets.add(_createSetData());
@@ -290,8 +247,8 @@ class _LogSetCardState extends State<LogSetCard> {
     }
 
     for (var set in _sets) {
-      set.weightFocusNode.addListener(() => setState(() {}));
-      set.repsFocusNode.addListener(() => setState(() {}));
+      set.weightFocusNode.addListener(_onFocusChanged);
+      set.repsFocusNode.addListener(_onFocusChanged);
     }
 
     if (widget.isHighlighted && _sets.isNotEmpty) {
@@ -305,6 +262,29 @@ class _LogSetCardState extends State<LogSetCard> {
         }
       });
     }
+  }
+
+  _SetData _fromMap(Map<String, dynamic> map) {
+    final set = _createSetData(weight: setWeight(map), reps: (map['reps'] as int?) ?? 0)
+      ..isCompleted = map['isCompleted'] == 1
+      ..isPrefilled = map['isPrefilled'] == 1
+      ..isSkipped = map['isSkipped'] == 1;
+    if (widget.variant == LogSetCardVariant.timed) {
+      final since = map['runningSinceMs'] as int?;
+      final ms = since == null
+          ? ((map['time'] as int?) ?? setWeight(map).toInt()) * 1000
+          : DateTime.now().millisecondsSinceEpoch - since;
+      set
+        ..durationMs = ms
+        ..timeBeforeStartMs = ms
+        ..targetMs = ((map['targetTime'] as int?) ?? 0) * 1000;
+      if (since != null) {
+        set.startTimer(() {
+          if (mounted) setState(() {});
+        });
+      }
+    }
+    return set;
   }
 
   /// The manager stopped set timers (target reached, Finish pressed, or
@@ -331,6 +311,23 @@ class _LogSetCardState extends State<LogSetCard> {
   void _onSetsChangedOutside() {
     final stored = WorkoutManager().getLogsForExercise(widget.exerciseName);
     if (!mounted || stored == null) return;
+    if (stored.length != _sets.length) {
+      // A removed set came back through Undo.
+      setState(() {
+        for (final set in _sets) {
+          set.stopTimer();
+        }
+        _removed.addAll(_sets);
+        _sets
+          ..clear()
+          ..addAll(stored.map(_fromMap));
+        for (final set in _sets) {
+          set.weightFocusNode.addListener(_onFocusChanged);
+          set.repsFocusNode.addListener(_onFocusChanged);
+        }
+      });
+      return;
+    }
     setState(() {
       for (var i = 0; i < _sets.length && i < stored.length; i++) {
         final set = _sets[i];
@@ -360,10 +357,9 @@ class _LogSetCardState extends State<LogSetCard> {
   void dispose() {
     WorkoutManager().setTimersStopped.removeListener(_onSetTimersStopped);
     WorkoutManager().setsChangedOutside.removeListener(_onSetsChangedOutside);
-    for (var set in _sets) {
+    for (final set in [..._sets, ..._removed]) {
       set.dispose();
     }
-    _noteController.dispose();
     super.dispose();
   }
 
@@ -416,14 +412,13 @@ class _LogSetCardState extends State<LogSetCard> {
   /// sets are being done: a routine is a plan, and the past-workout editor's
   /// own sets are already among the saved ones.
   Set<int> _prRows() {
-    if (!widget.showCheckmark || _savedPrs == null) return const {};
+    // Nothing to beat the first time an exercise is logged.
+    if (!widget.showCheckmark || _savedPrs == null || _savedPrs!.isEmpty) return const {};
     final tracker = _savedPrs!.copy();
     final rows = <int>{};
     for (var i = 0; i < _sets.length; i++) {
       final set = _sets[i];
-      if (set.isSuggestion) continue;
-      // Only a finished timed set can be a record, not one still running.
-      if (widget.variant == LogSetCardVariant.timed && (set.isRunning || !set.isCompleted)) continue;
+      if (!set.isCompleted || set.isRunning) continue;
       if (tracker.add(weight: set.weight, reps: set.reps, seconds: set.durationMs ~/ 1000)) rows.add(i);
     }
     return rows;
@@ -440,8 +435,9 @@ class _LogSetCardState extends State<LogSetCard> {
       }
       
       final newSet = _createSetData(weight: initialWeight, reps: initialReps);
-      // A copy of an untouched suggestion is still only a suggestion.
-      newSet.isPrefilled = _sets.isNotEmpty && _sets.last.isSuggestion;
+      // In a workout the copied values are only a suggestion: the set isn't
+      // done yet, so it must not be saved by itself.
+      newSet.isPrefilled = _isLiveWorkout ? initialReps > 0 : _sets.isNotEmpty && _sets.last.isSuggestion;
       if (_sets.isNotEmpty) {
         final last = _sets.last;
         final doneMs = last.isRunning ? 0 : last.durationMs ~/ 1000 * 1000;
@@ -456,8 +452,8 @@ class _LogSetCardState extends State<LogSetCard> {
           newSet.targetMs = doneMs;
         }
       }
-      newSet.weightFocusNode.addListener(() => setState(() {}));
-      newSet.repsFocusNode.addListener(() => setState(() {}));
+      newSet.weightFocusNode.addListener(_onFocusChanged);
+      newSet.repsFocusNode.addListener(_onFocusChanged);
       _sets.add(newSet);
       if (widget.onChanged == null) {
         WorkoutManager().incrementSet();
@@ -465,29 +461,49 @@ class _LogSetCardState extends State<LogSetCard> {
       _notifyChanges();
     });
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        Scrollable.ensureVisible(
-          context,
-          alignment: 0.9,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
   }
 
-  void _removeSet(int index) {
-    if (_sets.length > 1) {
-      setState(() {
-        _sets[index].dispose();
-        _sets.removeAt(index);
-        if (widget.onChanged == null) {
-          WorkoutManager().decrementSet();
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Takes a set out and offers to put it back. The last one stays.
+  void _removeSet(_SetData set) {
+    final index = _sets.indexOf(set);
+    if (index == -1 || _sets.length < 2) return;
+    set.stopTimer();
+    setState(() {
+      _openRow = null;
+      _sets.removeAt(index);
+      _removed.add(set);
+    });
+    if (widget.onChanged == null) WorkoutManager().decrementSet();
+    _notifyChanges();
+
+    final name = widget.exerciseName;
+    final live = widget.onChanged == null;
+    showAppMessage(
+      context,
+      '$name: set ${index + 1} removed',
+      bottom: widget.messageBottom,
+      onUndo: () {
+        if (mounted) {
+          setState(() {
+            _removed.remove(set);
+            _sets.insert(index.clamp(0, _sets.length), set);
+          });
+          if (live) WorkoutManager().incrementSet();
+          _notifyChanges();
+        } else if (live) {
+          // The page was left meanwhile; the workout itself still has the sets.
+          final sets = WorkoutManager().getLogsForExercise(name);
+          if (sets == null) return;
+          WorkoutManager().addLogsForExercise(name, [...sets]..insert(index.clamp(0, sets.length), _toMap(set)));
+          WorkoutManager().incrementSet();
+          WorkoutManager().setsChangedOutside.value++;
         }
-        _notifyChanges();
-      });
-    }
+      },
+    );
   }
 
   void _toggleTimer(int index) {
@@ -519,21 +535,14 @@ class _LogSetCardState extends State<LogSetCard> {
       return;
     }
 
-    final isBodyweight = widget.variant == LogSetCardVariant.bodyweight;
-    final hasValues = isBodyweight
-        ? setData.reps > 0
-        : setData.weight > 0 && setData.reps > 0;
+    final hasValues = switch (widget.variant) {
+      LogSetCardVariant.timed => setData.durationMs >= 1000,
+      LogSetCardVariant.bodyweight => setData.reps > 0,
+      LogSetCardVariant.weighted => setData.weight > 0 && setData.reps > 0,
+    };
     if (!hasValues) {
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.clearSnackBars();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(isBodyweight
-              ? "Enter reps for set ${index + 1} first"
-              : "Enter weight and reps for set ${index + 1} first"),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      final what = widget.variant == LogSetCardVariant.bodyweight ? 'the reps' : 'the weight and reps';
+      showAppMessage(context, 'Enter $what for set ${index + 1} first', bottom: widget.messageBottom);
       return;
     }
 
@@ -542,9 +551,10 @@ class _LogSetCardState extends State<LogSetCard> {
     setState(() {
       setData.isCompleted = true;
       setData.isSkipped = false;
+      _openRow = null;
       _notifyChanges();
     });
-    _onSetCompleted();
+    if (_isLiveWorkout) _onSetCompleted();
   }
 
   void _onSetCompleted() {
@@ -552,278 +562,61 @@ class _LogSetCardState extends State<LogSetCard> {
     RestTimerNotifier().start();
   }
 
-  void _showTimeAdjustmentBottomSheet(BuildContext context, int index) async {
+  Future<void> _editTime(int index) async {
     final setData = _sets[index];
     // A set that can still be timed gets a target; a finished one (or one in
     // the routine builder / past-workout editor) has its time corrected.
     final asksTarget = widget.showCheckmark && !setData.isCompleted;
-
-    final result = await showModalBottomSheet<({int ms, bool isTarget})>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        final theme = Theme.of(context);
-        final colorScheme = theme.colorScheme;
-        
-        final Color headerTextColor = colorScheme.onSurfaceVariant;
-        final Color brandPurple = colorScheme.primary;
-        final Color borderTheme = colorScheme.outlineVariant;
-
-        final initialMs = asksTarget ? setData.targetMs : setData.durationMs;
-        int tempMin = (initialMs ~/ 60000).clamp(0, 99);
-        int tempSec = ((initialMs % 60000) ~/ 1000).clamp(0, 59);
-
-        final minController = TextEditingController(text: tempMin.toString().padLeft(2, '0'));
-        final secController = TextEditingController(text: tempSec.toString().padLeft(2, '0'));
-
-        return StatefulBuilder(
-          builder: (context, sheetSetState) {
-            return Container(
-              padding: EdgeInsets.fromLTRB(24, 20, 24, MediaQuery.of(context).viewInsets.bottom + 24),
-              decoration: BoxDecoration(
-                color: colorScheme.surface,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: colorScheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(ResponsiveHelper.w(2)),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    asksTarget ? "Target time — set ${index + 1}" : "Adjust time — set ${index + 1}",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(20),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  SizedBox(height: ResponsiveHelper.h(4)),
-                  Text(
-                    asksTarget
-                        ? "The timer stops at the target. Already done? Log it as done."
-                        : "Use the arrows or tap the number to edit",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(14),
-                      color: headerTextColor,
-                    ),
-                  ),
-                  SizedBox(height: ResponsiveHelper.h(24)),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // MIN Column
-                      Column(
-                        children: [
-                          Text("MIN", style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor)),
-                          SizedBox(height: ResponsiveHelper.h(8)),
-                          IconButton(
-                            onPressed: () {
-                              tempMin = (tempMin + 1).clamp(0, 99);
-                              minController.text = tempMin.toString().padLeft(2, '0');
-                              sheetSetState(() {});
-                            },
-                            icon: Icon(Icons.keyboard_arrow_up, color: colorScheme.onSurface),
-                          ),
-                          Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-                            ),
-                            child: TextField(
-                              controller: minController,
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: ResponsiveHelper.sp(32), fontWeight: FontWeight.bold, color: colorScheme.onSurface),
-                              decoration: InputDecoration(border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(16))),
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
-                              onChanged: (val) {
-                                tempMin = (int.tryParse(val) ?? 0).clamp(0, 99);
-                              },
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () {
-                              tempMin = (tempMin - 1).clamp(0, 99);
-                              minController.text = tempMin.toString().padLeft(2, '0');
-                              sheetSetState(() {});
-                            },
-                            icon: Icon(Icons.keyboard_arrow_down, color: colorScheme.onSurface),
-                          ),
-                        ],
-                      ),
-                      SizedBox(width: ResponsiveHelper.w(16)),
-                      Padding(
-                        padding: EdgeInsets.only(bottom: 12.0),
-                        child: Text(":", style: TextStyle(fontSize: ResponsiveHelper.sp(36), fontWeight: FontWeight.bold, color: headerTextColor)),
-                      ),
-                      SizedBox(width: ResponsiveHelper.w(16)),
-                      // SEC Column
-                      Column(
-                        children: [
-                          Text("SEC", style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor)),
-                          SizedBox(height: ResponsiveHelper.h(8)),
-                          IconButton(
-                            onPressed: () {
-                              tempSec = (tempSec + 1).clamp(0, 59);
-                              secController.text = tempSec.toString().padLeft(2, '0');
-                              sheetSetState(() {});
-                            },
-                            icon: Icon(Icons.keyboard_arrow_up, color: colorScheme.onSurface),
-                          ),
-                          Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-                            ),
-                            child: TextField(
-                              controller: secController,
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: ResponsiveHelper.sp(32), fontWeight: FontWeight.bold, color: colorScheme.onSurface),
-                              decoration: InputDecoration(border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(16))),
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
-                              onChanged: (val) {
-                                tempSec = (int.tryParse(val) ?? 0).clamp(0, 59);
-                              },
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () {
-                              tempSec = (tempSec - 1).clamp(0, 59);
-                              secController.text = tempSec.toString().padLeft(2, '0');
-                              sheetSetState(() {});
-                            },
-                            icon: Icon(Icons.keyboard_arrow_down, color: colorScheme.onSurface),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: ResponsiveHelper.h(24)),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => asksTarget
-                              ? Navigator.pop(context, (ms: (tempMin * 60 + tempSec) * 1000, isTarget: false))
-                              : Navigator.pop(context),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(color: borderTheme),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                            ),
-                            padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(14)),
-                          ),
-                          child: Text(
-                            asksTarget ? "Log as done" : "Cancel",
-                            style: TextStyle(
-                              color: colorScheme.onSurface,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: ResponsiveHelper.w(12)),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            final totalMs = (tempMin * 60 + tempSec) * 1000;
-                            Navigator.pop(context, (ms: totalMs, isTarget: asksTarget));
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: brandPurple,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                            ),
-                            padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(14)),
-                            elevation: 0,
-                          ),
-                          child: Text(
-                            asksTarget ? "Set target" : "Save",
-                            style: TextStyle(
-                              color: colorScheme.onPrimary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                ],
-              ),
-            );
-          },
-        );
-      },
+    final result = await showSetTimeSheet(
+      context,
+      exercise: widget.exerciseName,
+      setNumber: index + 1,
+      seconds: (asksTarget && setData.targetMs > 0 ? setData.targetMs : setData.durationMs) ~/ 1000,
+      asksTarget: asksTarget,
     );
-
-    // The set may have been removed, or the card scrolled away, meanwhile.
+    // The set may have been removed, or the page left, meanwhile.
     if (result == null || !mounted || !_sets.contains(setData)) return;
+    final ms = result.seconds * 1000;
+    final finishes = !result.isTarget && !setData.isCompleted && ms >= 1000;
     setState(() {
       setData.markTouched();
       if (result.isTarget) {
-        setData.targetMs = result.ms;
+        setData.targetMs = ms;
+        if (!setData.isRunning) {
+          // Timed again from zero.
+          setData.durationMs = 0;
+          setData.timeBeforeStartMs = 0;
+        }
       } else {
         setData.stopTimer();
-        setData.durationMs = result.ms;
-        setData.timeBeforeStartMs = result.ms;
-        setData.isCompleted = result.ms >= 1000;
+        setData.durationMs = ms;
+        setData.timeBeforeStartMs = ms;
+        setData.isCompleted = ms >= 1000;
       }
       _notifyChanges();
     });
+    if (finishes && _isLiveWorkout) _onSetCompleted();
   }
 
-  void _notifyChanges() {
-    final setsData = _sets.map((s) {
-      if (widget.variant == LogSetCardVariant.timed) {
-        return <String, dynamic>{
-          'weight': 0,
-          'reps': 0,
+  Map<String, dynamic> _toMap(_SetData s) => {
+        'weight': widget.variant == LogSetCardVariant.weighted ? s.weight : 0,
+        'reps': widget.variant == LogSetCardVariant.timed ? 0 : s.reps,
+        'isCompleted': s.isCompleted ? 1 : 0,
+        if (s.isPrefilled) 'isPrefilled': 1,
+        if (s.isSkipped) 'isSkipped': 1,
+        if (widget.variant == LogSetCardVariant.timed) ...{
           'time': s.durationMs ~/ 1000,
-          'isCompleted': s.isCompleted ? 1 : 0,
-          if (s.isPrefilled) 'isPrefilled': 1,
-          if (s.isSkipped) 'isSkipped': 1,
           if (s.targetMs > 0) 'targetTime': s.targetMs ~/ 1000,
           // Epoch ms the stopwatch would have started from zero. Lets a
           // running timer keep going when this card is rebuilt (minimize /
           // maximize) or the workout is restored after the app was killed.
           if (s.isRunning && s.timerStartTime != null)
-            'runningSinceMs':
-                s.timerStartTime!.millisecondsSinceEpoch - s.timeBeforeStartMs,
-        };
-      } else if (widget.variant == LogSetCardVariant.bodyweight) {
-        return <String, dynamic>{
-          'weight': 0,
-          'reps': s.reps,
-          'isCompleted': s.isCompleted ? 1 : 0,
-          if (s.isPrefilled) 'isPrefilled': 1,
-          if (s.isSkipped) 'isSkipped': 1,
-        };
-      } else {
-        return <String, dynamic>{
-          'weight': s.weight,
-          'reps': s.reps,
-          'isCompleted': s.isCompleted ? 1 : 0,
-          if (s.isPrefilled) 'isPrefilled': 1,
-          if (s.isSkipped) 'isSkipped': 1,
-        };
-      }
-    }).toList();
+            'runningSinceMs': s.timerStartTime!.millisecondsSinceEpoch - s.timeBeforeStartMs,
+        },
+      };
+
+  void _notifyChanges() {
+    final setsData = [for (final s in _sets) _toMap(s)];
     if (widget.onChanged != null) {
       widget.onChanged!(setsData);
     } else {
@@ -861,1112 +654,673 @@ class _LogSetCardState extends State<LogSetCard> {
     }
   }
 
-  void _showMoreOptionsBottomSheet(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+  void _showOptions() => showAppSheet<void>(
+        context,
+        title: widget.exerciseName,
+        children: (sheetContext) {
+          VoidCallback then(VoidCallback action) => () {
+                Navigator.pop(sheetContext);
+                action();
+              };
+          return [
+            if (widget.onReorder != null)
+              AppSheetRow(
+                icon: Icons.swap_vert_rounded,
+                label: 'Reorder exercises',
+                onTap: then(widget.onReorder!),
+              ),
+            if (widget.onReplace != null)
+              AppSheetRow(
+                icon: Icons.swap_horiz_rounded,
+                label: 'Replace exercise',
+                onTap: then(widget.onReplace!),
+              ),
+            if (widget.onRemove != null)
+              AppSheetRow(
+                icon: Icons.delete_outline_rounded,
+                label: 'Remove exercise',
+                danger: true,
+                onTap: then(widget.onRemove!),
+              ),
+          ];
+        },
+      );
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Material(
-          color: colorScheme.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: EdgeInsets.only(top: 12, bottom: 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Handle pill
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: colorScheme.outlineVariant,
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(2)),
-                  ),
-                ),
-                if (widget.onReorder != null)
-                  ListTile(
-                    leading: Icon(Icons.swap_vert, color: colorScheme.onSurface),
-                    title: Text(
-                      "Reorder Exercises",
-                      style: TextStyle(
-                        fontSize: ResponsiveHelper.sp(16),
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      widget.onReorder!();
-                    },
-                  ),
-                if (widget.onReplace != null)
-                  ListTile(
-                    leading: Icon(Icons.sync, color: colorScheme.onSurface),
-                    title: Text(
-                      "Replace Exercise",
-                      style: TextStyle(
-                        fontSize: ResponsiveHelper.sp(16),
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      widget.onReplace!();
-                    },
-                  ),
-                ListTile(
-                  leading: Icon(Icons.add, color: colorScheme.onSurface),
-                  title: Text(
-                    "Add To Superset",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w500,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("Supersets coming soon!"),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                ),
-                if (widget.onRemove != null)
-                  ListTile(
-                    leading: Icon(Icons.close, color: colorScheme.error),
-                    title: Text(
-                      "Remove Exercise",
-                      style: TextStyle(
-                        fontSize: ResponsiveHelper.sp(16),
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.error,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      widget.onRemove!();
-                    },
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
+  Future<void> _editNote() async {
+    final note = await showAppSheet<String>(
+      context,
+      title: 'Note for ${widget.exerciseName}',
+      text: _lastNote != null ? 'Last time: $_lastNote' : null,
+      children: (_) => [_NoteEditor(initial: _exerciseNote)],
+    );
+    if (note == null || !mounted) return;
+    setState(() => _exerciseNote = note);
+    if (widget.onChanged == null) WorkoutManager().setNoteForExercise(widget.exerciseName, note);
+    widget.onNoteChanged?.call(note);
+  }
+
+  /// "Log Exercise" on the exercise page: checks every set, asks, saves, and
+  /// starts again with one empty set.
+  Future<void> _log() async {
+    for (final set in _sets) {
+      set.weightFocusNode.unfocus();
+      set.repsFocusNode.unfocus();
+    }
+    for (final (i, set) in _sets.indexed) {
+      final missing = switch (widget.variant) {
+        LogSetCardVariant.weighted
+            when set.weightTextController.text.trim().isEmpty || set.repsTextController.text.trim().isEmpty =>
+          'Enter the weight and reps for set ${i + 1} first',
+        LogSetCardVariant.bodyweight when set.repsTextController.text.trim().isEmpty =>
+          'Enter the reps for set ${i + 1} first',
+        LogSetCardVariant.timed when set.durationMs < 1000 => 'Record a time for set ${i + 1} first',
+        _ => null,
+      };
+      if (missing != null) {
+        showAppMessage(context, missing, bottom: widget.messageBottom);
+        return;
+      }
+    }
+    final shouldLog = await showDialog<bool>(context: context, builder: (_) => const ConfirmLog());
+    if (shouldLog != true || !mounted) return;
+
+    await widget.onFinish([
+      for (final set in _sets)
+        {
+          'weight': widget.variant == LogSetCardVariant.weighted ? set.weight : 0,
+          'reps': widget.variant == LogSetCardVariant.timed ? 0 : set.reps,
+          if (widget.variant == LogSetCardVariant.timed) 'time': set.durationMs ~/ 1000,
+        },
+    ]);
+    WorkoutManager().removeExercise(widget.exerciseName);
+    if (!mounted) return;
+    setState(() {
+      _removed.addAll(_sets);
+      _sets.clear();
+      final set = _createSetData();
+      set.weightFocusNode.addListener(_onFocusChanged);
+      set.repsFocusNode.addListener(_onFocusChanged);
+      _sets.add(set);
+      _loadPreviousLogs();
+    });
+    WorkoutManager().incrementSet();
+    _notifyChanges();
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  static double get _numberWidth => AppText.scaled(32);
+  static const _tickWidth = AppSize.touch;
+  static double get _gap => AppText.scaled(8);
+
+  /// Weight and reps, or one field as wide as both.
+  static double get _weightWidth => AppText.scaled(72);
+  static double get _repsWidth => AppText.scaled(64);
+  static double get _valueWidth => _weightWidth + _gap + _repsWidth;
+
+  /// One row of the table, for the headings and the sets alike.
+  Widget _columns({required Widget number, required Widget previous, required List<Widget> values, Widget? action}) {
+    return Row(
+      children: [
+        SizedBox(width: _numberWidth, child: number),
+        SizedBox(width: _gap),
+        Expanded(child: previous),
+        for (final (i, value) in values.indexed) ...[
+          SizedBox(width: _gap),
+          SizedBox(width: values.length == 1 ? _valueWidth : (i == 0 ? _weightWidth : _repsWidth), child: value),
+        ],
+        SizedBox(width: _gap),
+        SizedBox(width: _tickWidth, child: action),
+      ],
     );
   }
 
-  void _showExerciseNoteBottomSheet(BuildContext context) {
-    _noteController.text = _exerciseNote;
-    final colorScheme = Theme.of(context).colorScheme;
+  Widget _heading(String text) => Text(
+        text,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        style: AppText.label.copyWith(fontWeight: FontWeight.w600, color: context.palette.secondary),
+      );
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-          child: Container(
-            padding: EdgeInsets.fromLTRB(24, 20, 24, 32),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final hasOptions = widget.headerTitle != null &&
+        (widget.onRemove != null || widget.onReplace != null || widget.onReorder != null);
+    // The next set to do stands out a little, in every exercise alike.
+    final next = _sets.any((s) => s.isRunning)
+        ? null
+        : _sets.where((s) => !s.isCompleted && !s.isTyped && !s.isSkipped && !s.isRunning).firstOrNull;
+    final records = _prRows();
+
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(AppSize.margin, 4, hasOptions ? 4 : AppSize.margin, 0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSize.touch),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Semantics(header: true, child: Text(widget.headerTitle ?? 'Log sets', style: AppText.section)),
+                    ),
+                  ),
+                  if (hasOptions)
+                    AppIconButton(
+                      icon: Icons.more_horiz_rounded,
+                      semanticLabel: '${widget.exerciseName} options',
+                      color: p.secondary,
+                      onTap: _showOptions,
+                    ),
+                ],
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          // A workout's own note, or an editor that saves notes.
+          if (widget.onChanged == null || widget.onNoteChanged != null) _buildNote(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, 0),
+            child: ExcludeSemantics(
+              child: SizedBox(
+                height: 24,
+                child: _columns(
+                  number: _heading('Set'),
+                  previous: _heading('Previous'),
+                  values: switch (widget.variant) {
+                    LogSetCardVariant.weighted => [_heading('kg'), _heading('Reps')],
+                    LogSetCardVariant.bodyweight => [_heading('Reps')],
+                    LogSetCardVariant.timed => [_heading('Time')],
+                  },
+                ),
+              ),
+            ),
+          ),
+          for (final (i, set) in _sets.indexed)
+            set.isRunning
+                ? _buildRunningSet(i, set)
+                : SwipeToRemove(
+                    key: ObjectKey(set),
+                    enabled: _sets.length > 1,
+                    isOpen: _openRow == set,
+                    onOpenChanged: (open) => setState(() => _openRow = open ? set : null),
+                    semanticLabel: 'Remove set ${i + 1}',
+                    onRemove: () => _removeSet(set),
+                    child: _buildSet(i, set, isNext: set == next, isRecord: records.contains(i)),
+                  ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, AppSize.margin),
+            child: Row(
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: colorScheme.outlineVariant,
-                      borderRadius: BorderRadius.circular(ResponsiveHelper.w(2)),
-                    ),
+                // Editors have a minus in every row instead.
+                if (widget.showCheckmark) ...[
+                  AppIconButton(
+                    icon: Icons.remove_rounded,
+                    semanticLabel: 'Remove the last set of ${widget.exerciseName}',
+                    fill: p.raised,
+                    onTap: _sets.length > 1 && !_sets.last.isCompleted && !_sets.last.isRunning
+                        ? () => _removeSet(_sets.last)
+                        : null,
                   ),
-                ),
-                Text(
-                  "Exercise note",
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(18),
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                SizedBox(height: ResponsiveHelper.h(4)),
-                Text(
-                  widget.exerciseName,
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(13),
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                SizedBox(height: ResponsiveHelper.h(16)),
-                TextField(
-                  controller: _noteController,
-                  autofocus: true,
-                  maxLength: 200,
-                  maxLines: 4,
-                  style: TextStyle(fontSize: ResponsiveHelper.sp(15), color: colorScheme.onSurface),
-                  decoration: InputDecoration(
-                    hintText: _lastNote != null ? "Last: $_lastNote" : "e.g. felt strong, wide grip, paused reps...",
-                    hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
-                    filled: true,
-                    fillColor: colorScheme.surfaceContainerHighest,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                      borderSide: BorderSide.none,
-                    ),
-                    counterStyle: TextStyle(color: colorScheme.onSurfaceVariant),
-                  ),
-                ),
-                SizedBox(height: ResponsiveHelper.h(12)),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          setState(() {
-                            _exerciseNote = '';
-                            _noteController.clear();
-                          });
-                          if (widget.onChanged == null) {
-                            WorkoutManager().setNoteForExercise(widget.exerciseName, '');
-                          }
-                          widget.onNoteChanged?.call('');
-                          Navigator.pop(context);
-                        },
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: colorScheme.outlineVariant),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ResponsiveHelper.w(12))),
-                          padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(14)),
-                        ),
-                        child: Text("Clear", style: TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    SizedBox(width: ResponsiveHelper.w(12)),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () {
-                          final note = _noteController.text.trim();
-                          setState(() {
-                            _exerciseNote = note;
-                          });
-                          if (widget.onChanged == null) {
-                            WorkoutManager().setNoteForExercise(widget.exerciseName, note);
-                          }
-                          widget.onNoteChanged?.call(note);
-                          Navigator.pop(context);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.primary,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ResponsiveHelper.w(12))),
-                          padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(14)),
-                        ),
-                        child: Text("Save", style: TextStyle(color: colorScheme.onPrimary, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ],
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: AppButton(label: 'Add set', icon: Icons.add_rounded, expand: true, onTap: _addSet),
                 ),
               ],
             ),
           ),
-        );
-      },
+          if (widget.showLogButton)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSize.margin, 0, AppSize.margin, AppSize.margin),
+              child: AppButton(
+                label: 'Log Exercise',
+                kind: AppButtonKind.main,
+                expand: true,
+                height: 52,
+                onTap: _log,
+              ),
+            ),
+        ],
+      ),
     );
+  }
+
+  Widget _buildNote() {
+    final p = context.palette;
+    final own = _exerciseNote.isNotEmpty;
+    final text = own ? _exerciseNote : (_lastNote != null ? 'Last time: ${_lastNote!.replaceAll('\n', ' ')}' : 'No note yet');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSize.margin),
+      child: BouncingButton(
+        onTap: _editNote,
+        semanticLabel: '$text. ${own ? 'Edit' : 'Add'} note for ${widget.exerciseName}',
+        child: Container(
+          constraints: const BoxConstraints(minHeight: AppSize.touch),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: ShapeDecoration(
+            color: p.field,
+            shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.notes_rounded, size: 20, color: p.secondary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: own ? null : 1,
+                  overflow: own ? null : TextOverflow.ellipsis,
+                  style: AppText.link.copyWith(
+                    fontWeight: FontWeight.w400,
+                    color: own ? p.text : p.secondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(own ? 'Edit' : 'Add note', style: AppText.link.copyWith(color: p.purple)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _previousText(int index) {
+    if (index >= _previousLogs.length) return '–';
+    final log = _previousLogs[index];
+    return switch (widget.variant) {
+      LogSetCardVariant.timed => formatClock(log.time ?? log.weight.toInt()),
+      LogSetCardVariant.bodyweight => '${log.reps}',
+      LogSetCardVariant.weighted => '${formatWeight(log.weight)} × ${log.reps}',
+    };
+  }
+
+  Widget _buildSet(int index, _SetData set, {required bool isNext, required bool isRecord}) {
+    final p = context.palette;
+    final ticks = widget.showCheckmark;
+    final done = ticks && set.isCompleted;
+    // Full strength: done, typed, or next. In an editor every set is typed.
+    final ink = !ticks || done || set.isTyped || isNext ? p.text : p.secondary;
+    final fill = done ? Colors.transparent : (!ticks || isNext ? p.raised : p.field);
+    final hasPrevious = index < _previousLogs.length;
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 4),
+      color: p.card,
+      child: _columns(
+        number: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _sets.length > 1 ? () => setState(() => _openRow = _openRow == set ? null : set) : null,
+          child: SizedBox(
+            height: AppSize.touch,
+            child: Semantics(
+              button: true,
+              label: 'Set ${index + 1}${isRecord ? ', record' : ''}, show remove',
+              excludeSemantics: true,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text('${index + 1}', style: AppText.button.copyWith(height: 20 / 17, color: ink)),
+                  if (isRecord) Icon(Icons.star_rounded, size: 16, color: p.gold),
+                ],
+              ),
+            ),
+          ),
+        ),
+        previous: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: hasPrevious && !done ? () => _copyPreviousToCurrent(index) : null,
+          child: Semantics(
+            label: hasPrevious ? 'Previous ${_previousText(index)}, use it' : 'No previous set',
+            button: hasPrevious && !done,
+            excludeSemantics: true,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSize.touch),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _previousText(index),
+                      style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary),
+                    ),
+                  ),
+                  if (set.isSkipped && !done)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Skipped',
+                        style: AppText.label.copyWith(fontWeight: FontWeight.w600, color: p.secondary),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        values: [
+          if (widget.variant == LogSetCardVariant.timed)
+            _buildTimeField(index, set, ink: ink, fill: fill)
+          else ...[
+            if (widget.variant == LogSetCardVariant.weighted)
+              _SetField(
+                controller: set.weightTextController,
+                focusNode: set.weightFocusNode,
+                label: 'Weight in kg, set ${index + 1}',
+                decimal: true,
+                ink: ink,
+                fill: fill,
+                onChanged: (text) => _onTyped(set, text, () => set.weight = parseWeight(text)),
+              ),
+            _SetField(
+              controller: set.repsTextController,
+              focusNode: set.repsFocusNode,
+              label: 'Reps, set ${index + 1}',
+              ink: ink,
+              fill: fill,
+              onChanged: (text) => _onTyped(set, text, () => set.reps = int.tryParse(text) ?? 0),
+            ),
+          ],
+        ],
+        action: ticks ? _buildTick(index, set, isNext: isNext) : _buildMinus(index, set),
+      ),
+    );
+  }
+
+  void _onTyped(_SetData set, String text, VoidCallback store) {
+    setState(() {
+      set.markTouched();
+      store();
+      if (text.trim().isEmpty) set.isCompleted = false;
+      _notifyChanges();
+    });
+  }
+
+  Widget _buildTimeField(int index, _SetData set, {required Color ink, required Color fill}) {
+    final seconds = (set.durationMs >= 1000 ? set.durationMs : set.targetMs) ~/ 1000;
+    final text = seconds > 0 ? formatClock(seconds) : '–';
+    final kind = set.durationMs >= 1000 ? 'Time' : 'Target';
+    return BouncingButton(
+      onTap: () => _editTime(index),
+      semanticLabel: '$kind $text, edit, set ${index + 1}',
+      child: Container(
+        height: AppSize.touch,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: fill,
+          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
+        ),
+        child: Text(text, maxLines: 1, style: _SetField.style.copyWith(color: ink)),
+      ),
+    );
+  }
+
+  /// The square at the end of a row: a tick, or "play" for a set to be timed.
+  Widget _buildTick(int index, _SetData set, {required bool isNext}) {
+    final p = context.palette;
+    final done = set.isCompleted;
+    final plays = widget.variant == LogSetCardVariant.timed && !done && set.durationMs < 1000;
+    final (fill, color) = done
+        ? (p.purple, p.onPurple)
+        : set.isTyped
+            ? (p.field, p.purple)
+            : isNext
+                ? (p.raised, p.text)
+                : (p.field, p.secondary);
+    final state = done
+        ? 'done'
+        : plays
+            ? 'start'
+            : set.isTyped
+                ? 'is logged, mark as done'
+                : 'mark as done';
+    return BouncingButton(
+      onTap: () => plays ? _toggleTimer(index) : _toggleSetComplete(index),
+      semanticLabel: 'Set ${index + 1} $state',
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        height: AppSize.touch,
+        decoration: ShapeDecoration(
+          color: fill,
+          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
+        ),
+        child: Icon(plays ? Icons.play_arrow_rounded : Icons.check_rounded, size: 24, color: color),
+      ),
+    );
+  }
+
+  Widget _buildMinus(int index, _SetData set) => AppIconButton(
+        icon: Icons.remove_rounded,
+        semanticLabel: 'Remove set ${index + 1}',
+        color: context.palette.secondary,
+        onTap: _sets.length > 1 ? () => _removeSet(set) : null,
+      );
+
+  /// A timed set while it runs. In a workout the bar at the bottom stops it.
+  Widget _buildRunningSet(int index, _SetData set) {
+    final p = context.palette;
+    final target = set.targetMs;
+    return Padding(
+      key: ObjectKey(set),
+      padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 4),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(AppSize.margin, 12, AppSize.margin, AppSize.margin),
+        decoration: ShapeDecoration(
+          color: p.raised,
+          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('Set ${index + 1}', style: AppText.link)),
+                Text('Previous ${_previousText(index)}', style: AppText.secondary.copyWith(color: p.secondary)),
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: BouncingButton(
+                    onTap: () => _editTime(index),
+                    semanticLabel: 'Time ${formatClock(set.durationMs ~/ 1000)}, change target',
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text.rich(
+                        TextSpan(
+                          text: formatClock(set.durationMs ~/ 1000),
+                          style: AppText.largeNumber.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                          children: [
+                            if (target > 0)
+                              TextSpan(
+                                text: ' of ${formatClock(target ~/ 1000)}',
+                                style: AppText.row.copyWith(letterSpacing: 0, color: p.secondary),
+                              ),
+                          ],
+                        ),
+                        maxLines: 1,
+                      ),
+                    ),
+                  ),
+                ),
+                if (!_isLiveWorkout)
+                  AppIconButton(
+                    icon: Icons.stop_rounded,
+                    semanticLabel: 'Stop set ${index + 1}',
+                    fill: p.main,
+                    color: p.onMain,
+                    onTap: () => _toggleTimer(index),
+                  ),
+              ],
+            ),
+            if (target > 0) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: set.durationMs / target,
+                  minHeight: 8,
+                  color: p.purple,
+                  backgroundColor: p.card,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A number in a set row. Without a fill once the set is done, but it can
+/// still be corrected.
+class _SetField extends StatelessWidget {
+  const _SetField({
+    required this.controller,
+    required this.focusNode,
+    required this.label,
+    required this.ink,
+    required this.fill,
+    required this.onChanged,
+    this.decimal = false,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String label;
+  final Color ink;
+  final Color fill;
+  final ValueChanged<String> onChanged;
+  final bool decimal;
+
+  static TextStyle get style => AppText.section.copyWith(
+        height: 24 / 20,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppSize.fieldRadius),
+          borderSide: BorderSide(color: color, width: 2),
+        );
+    final lineHeight = MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
+    // Until it is tapped the field lets touches through, so that a swipe that
+    // starts on a number still moves the row.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: focusNode.hasFocus ? null : focusNode.requestFocus,
+      child: Semantics(
+        label: label,
+        child: SizedBox(
+          height: AppSize.touch,
+          child: IgnorePointer(
+            ignoring: !focusNode.hasFocus,
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+              textAlign: TextAlign.center,
+              // Typing replaces the suggested number.
+              selectAllOnFocus: true,
+              cursorColor: p.purple,
+              style: style.copyWith(color: ink),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: fill,
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(vertical: max(0, (AppSize.touch - lineHeight) / 2)),
+                hintText: '–',
+                hintStyle: style.copyWith(color: p.secondary),
+                enabledBorder: border(Colors.transparent),
+                focusedBorder: border(p.purple),
+              ),
+              inputFormatters: [decimal ? weightInputFormatter : FilteringTextInputFormatter.digitsOnly],
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The field and buttons of the note sheet; pops the text to keep.
+class _NoteEditor extends StatefulWidget {
+  const _NoteEditor({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_NoteEditor> createState() => _NoteEditorState();
+}
+
+class _NoteEditorState extends State<_NoteEditor> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    
-    final Color lineTheme = colorScheme.outlineVariant;
-    final Color borderTheme = colorScheme.outlineVariant;
-    final Color badgeBg = colorScheme.primaryContainer;
-    final Color brandPurple = colorScheme.primary;
-    final Color headerTextColor = colorScheme.onSurfaceVariant;
-
-    final Color currentBorderColor = _highlighted ? brandPurple : borderTheme;
-    final double currentBorderWidth = _highlighted ? 2.5 : 1.0;
-    final Color currentBgColor = _highlighted 
-        ? brandPurple.withValues(alpha: 0.08) 
-        : colorScheme.surface;
-    final borderSide = BorderSide(color: currentBorderColor, width: currentBorderWidth);
-    // Horizontal inset of the column header and set rows.
-    final double rowInset = ResponsiveHelper.w(widget.fullWidth ? 16.0 : 24.0);
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 1000),
-      curve: Curves.easeOut,
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: currentBgColor,
-        borderRadius: widget.fullWidth ? null : BorderRadius.circular(ResponsiveHelper.w(24)),
-        border: widget.fullWidth
-            ? Border(top: borderSide, bottom: borderSide)
-            : Border.fromBorderSide(borderSide),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row: Title and Add Set Button
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(16.0), vertical: ResponsiveHelper.h(12.0)),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.headerTitle ?? "Log sets",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(20),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                SizedBox(width: ResponsiveHelper.w(8)),
-                ElevatedButton.icon(
-                  onPressed: _addSet,
-                  icon: Icon(Icons.add, size: ResponsiveHelper.w(16), color: colorScheme.onPrimaryContainer),
-                  label: Text(
-                    "Add set",
-                    style: TextStyle(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.bold,
-                      fontSize: ResponsiveHelper.sp(14),
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: badgeBg,
-                    elevation: 0,
-                    shadowColor: Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                    ),
-                    padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(12), vertical: ResponsiveHelper.h(8)),
-                  ),
-                ),
-                if (!widget.showLogButton &&
-                    (widget.onRemove != null || widget.onReplace != null || widget.onReorder != null)) ...[
-                  SizedBox(width: ResponsiveHelper.w(4)),
-                  IconButton(
-                    onPressed: () => _showMoreOptionsBottomSheet(context),
-                    icon: Icon(Icons.more_vert, color: colorScheme.onSurface),
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(),
-                  ),
-                ],
-              ],
+    final p = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: 200,
+          minLines: 3,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          cursorColor: p.purple,
+          style: AppText.row.copyWith(fontWeight: FontWeight.w400, color: p.text),
+          decoration: InputDecoration(
+            hintText: 'For example: wide grip, paused reps',
+            hintStyle: AppText.row.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
+            counterStyle: AppText.label.copyWith(color: p.secondary),
+            filled: true,
+            fillColor: p.raised,
+            contentPadding: const EdgeInsets.all(12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppSize.fieldRadius),
+              borderSide: BorderSide.none,
             ),
           ),
-
-          // Exercise-level note row: active workout, or an editor that saves notes
-          if (widget.onChanged == null || widget.onNoteChanged != null) ...[
-            GestureDetector(
-              onTap: () => _showExerciseNoteBottomSheet(context),
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: ResponsiveHelper.w(16),
-                  right: ResponsiveHelper.w(16),
-                  bottom: ResponsiveHelper.h(8),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      _exerciseNote.isNotEmpty
-                          ? Icons.notes_rounded
-                          : _lastNote != null
-                              ? Icons.history_rounded
-                              : Icons.add_comment_outlined,
-                      size: ResponsiveHelper.w(14),
-                      color: _exerciseNote.isNotEmpty
-                          ? brandPurple
-                          : colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                    ),
-                    SizedBox(width: ResponsiveHelper.w(6)),
-                    Expanded(
-                      child: Text(
-                        _exerciseNote.isNotEmpty
-                            ? _exerciseNote
-                            : _lastNote != null
-                                ? "Last: $_lastNote"
-                                : "Add note...",
-                        style: TextStyle(
-                          fontSize: ResponsiveHelper.sp(13),
-                          color: _exerciseNote.isNotEmpty
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                          fontStyle: _exerciseNote.isEmpty ? FontStyle.italic : FontStyle.normal,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: AppButton(label: 'Clear', expand: true, height: 56, onTap: () => Navigator.pop(context, '')),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 4,
+              child: AppButton(
+                label: 'Save note',
+                kind: AppButtonKind.main,
+                expand: true,
+                height: 56,
+                onTap: () => Navigator.pop(context, _controller.text.trim()),
               ),
             ),
           ],
-
-          // Table Columns Header Row
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: ResponsiveHelper.h(8.0)),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: ResponsiveHelper.w(45),
-                  child: Center(
-                    child: Text(
-                      "SET",
-                      style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor),
-                    ),
-                  ),
-                ),
-                SizedBox(width: ResponsiveHelper.w(8)),
-                Expanded(
-                  flex: 3,
-                  child: Center(
-                    child: Text(
-                      "PREV",
-                      style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor),
-                    ),
-                  ),
-                ),
-                SizedBox(width: ResponsiveHelper.w(8)),
-                if (widget.variant == LogSetCardVariant.timed) ...[
-                  Expanded(
-                    flex: 6,
-                    child: Center(
-                      child: Text(
-                        "TIME",
-                        style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor),
-                      ),
-                    ),
-                  ),
-                ] else if (widget.variant == LogSetCardVariant.bodyweight) ...[
-                  Expanded(
-                    flex: 6,
-                    child: Center(
-                      child: Text(
-                        "REPS",
-                        style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor),
-                      ),
-                    ),
-                  ),
-                ] else ...[
-                  Expanded(
-                    flex: 3,
-                    child: Center(
-                      child: Text(
-                        "KG",
-                        style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor),
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: ResponsiveHelper.w(8)),
-                  Expanded(
-                    flex: 3,
-                    child: Center(
-                      child: Text(
-                        "REPS",
-                        style: TextStyle(fontSize: ResponsiveHelper.sp(12), fontWeight: FontWeight.bold, color: headerTextColor),
-                      ),
-                    ),
-                  ),
-                ],
-                if (widget.showCheckmark)
-                  SizedBox(width: ResponsiveHelper.w(52)), // Matches checkmark column
-              ],
-            ),
-          ),
-
-          // Divider below columns header
-          Container(
-            height: 1,
-            color: lineTheme,
-          ),
-
-          // Set rows list
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _sets.length,
-            itemBuilder: (context, index) {
-              final setData = _sets[index];
-
-              // Determine previous set text
-              String previousText = "-";
-              if (index < _previousLogs.length) {
-                final log = _previousLogs[index];
-                if (widget.variant == LogSetCardVariant.timed) {
-                  final seconds = log.time ?? log.weight.toInt();
-                  final min = (seconds ~/ 60).toString().padLeft(2, '0');
-                  final sec = (seconds % 60).toString().padLeft(2, '0');
-                  previousText = "$min:$sec";
-                } else if (widget.variant == LogSetCardVariant.bodyweight) {
-                  previousText = "${log.reps}";
-                } else {
-                  previousText = "${formatWeight(log.weight)} × ${log.reps}";
-                }
-              }
-
-              // Background row color highlighted if checked (greenish accent)
-              final Color rowColor = setData.isCompleted && widget.variant != LogSetCardVariant.timed
-                  ? (isDark ? const Color(0xFF0E2A1E) : const Color(0xFFE8F8EE))
-                  : Colors.transparent;
-
-              return Dismissible(
-                key: ValueKey(setData.hashCode),
-                direction: _sets.length > 1 ? DismissDirection.endToStart : DismissDirection.none,
-                background: Container(
-                  color: Colors.red,
-                  alignment: Alignment.centerRight,
-                  padding: EdgeInsets.only(right: 20.0),
-                  child: Icon(Icons.delete, color: Colors.white),
-                ),
-                onDismissed: (direction) {
-                  _removeSet(index);
-                },
-                child: Container(
-                  color: rowColor,
-                  padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: ResponsiveHelper.h(8.0)),
-                  child: _buildRowContent(context, index, setData, previousText, brandPurple, borderTheme, lineTheme, isDark),
-                ),
-              );
-            },
-          ),
-
-          // Bottom padding or Log Exercise button
-          if (widget.showLogButton) ...[
-            Padding(
-              padding: EdgeInsets.all(ResponsiveHelper.w(16.0)),
-              child: SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: BouncingButton(
-                  onTap: () async {
-                    // Save and unfocus
-                    for (var set in _sets) {
-                      set.weightFocusNode.unfocus();
-                      set.repsFocusNode.unfocus();
-                    }
-
-                    // Validation check
-                    for (int i = 0; i < _sets.length; i++) {
-                      final set = _sets[i];
-                      if (widget.variant == LogSetCardVariant.weighted) {
-                        if (set.weightTextController.text.trim().isEmpty ||
-                            set.repsTextController.text.trim().isEmpty) {
-                          final messenger = ScaffoldMessenger.of(context);
-                          messenger.clearSnackBars();
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text("Please fill in weight and reps for set ${i + 1}"),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          return;
-                        }
-                      } else if (widget.variant == LogSetCardVariant.bodyweight) {
-                        if (set.repsTextController.text.trim().isEmpty) {
-                          final messenger = ScaffoldMessenger.of(context);
-                          messenger.clearSnackBars();
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text("Please fill in reps for set ${i + 1}"),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          return;
-                        }
-                      } else if (widget.variant == LogSetCardVariant.timed) {
-                        if (set.durationMs < 1000) {
-                          final messenger = ScaffoldMessenger.of(context);
-                          messenger.clearSnackBars();
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text("Please record a time for set ${i + 1}"),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          return;
-                        }
-                      }
-                    }
-
-                    final bool? shouldLog = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => const ConfirmLog(),
-                    );
-                    
-                    if (shouldLog == true) {
-                      final setData = _sets
-                          .map((set) {
-                            if (widget.variant == LogSetCardVariant.timed) {
-                              return <String, dynamic>{'weight': 0, 'reps': 0, 'time': set.durationMs ~/ 1000};
-                            } else if (widget.variant == LogSetCardVariant.bodyweight) {
-                              return <String, dynamic>{'weight': 0, 'reps': set.reps};
-                            } else {
-                              return <String, dynamic>{'weight': set.weight, 'reps': set.reps};
-                            }
-                          })
-                          .toList();
-                      await widget.onFinish(setData);
-
-                      WorkoutManager().removeExercise(widget.exerciseName);
-
-                      setState(() {
-                        for (var set in _sets) {
-                          set.dispose();
-                        }
-                        _sets.clear();
-
-                        final defaultSet = _createSetData();
-                        defaultSet.weightFocusNode.addListener(() => setState(() {}));
-                        defaultSet.repsFocusNode.addListener(() => setState(() {}));
-                        _sets.add(defaultSet);
-
-                        _loadPreviousLogs();
-                      });
-
-                      WorkoutManager().incrementSet();
-                      _notifyChanges();
-                    }
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: brandPurple,
-                      borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                    ),
-                    child: Text(
-                      "Log Exercise",
-                      style: TextStyle(
-                        color: colorScheme.onPrimary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: ResponsiveHelper.sp(16),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ] else ...[
-            SizedBox(height: ResponsiveHelper.h(12)),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSetNumberColumn(
-    BuildContext context,
-    int index,
-    _SetData setData,
-    ColorScheme colorScheme, {
-    bool showRemoveButton = false,
-  }) {
-    return SizedBox(
-      width: ResponsiveHelper.w(45),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            "${index + 1}",
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(16),
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          if (setData.isSkipped)
-            Text(
-              "Skipped",
-              style: TextStyle(fontSize: ResponsiveHelper.sp(9), color: colorScheme.onSurfaceVariant),
-            ),
-          if (_prRows().contains(index))
-            Container(
-              margin: EdgeInsets.only(top: 2),
-              padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(4), vertical: ResponsiveHelper.h(2)),
-              decoration: BoxDecoration(
-                color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(4)),
-              ),
-              child: Text(
-                "PR",
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(9),
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.primary,
-                ),
-              ),
-            ),
-          if (showRemoveButton && index > 0)
-            Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: IconButton(
-                onPressed: () => _removeSet(index),
-                icon: Icon(Icons.remove_circle_outline, color: colorScheme.primary, size: ResponsiveHelper.w(16)),
-                tooltip: "Remove set",
-                padding: EdgeInsets.zero,
-                constraints: BoxConstraints(maxWidth: ResponsiveHelper.w(24), maxHeight: ResponsiveHelper.h(20)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTickButton(int index, _SetData setData, ColorScheme colorScheme) {
-    final done = setData.isCompleted;
-    return SizedBox(
-      width: ResponsiveHelper.w(44),
-      height: ResponsiveHelper.h(40),
-      child: TextButton(
-        onPressed: () => _toggleSetComplete(index),
-        style: TextButton.styleFrom(
-          backgroundColor: done ? colorScheme.primary : colorScheme.surfaceContainerHighest,
-          side: BorderSide(
-            color: done ? colorScheme.primary : colorScheme.outlineVariant,
-            width: 1.5,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-          ),
-          padding: EdgeInsets.zero,
         ),
-        child: Icon(
-          Icons.check_rounded,
-          color: done ? colorScheme.onPrimary : colorScheme.onSurfaceVariant,
-          size: ResponsiveHelper.w(20),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRemoveSetButton(int index, ColorScheme colorScheme) {
-    return SizedBox(
-      width: ResponsiveHelper.w(44),
-      height: ResponsiveHelper.h(40),
-      child: index > 0
-          ? IconButton(
-              onPressed: () => _removeSet(index),
-              icon: Icon(Icons.remove_circle_outline, color: colorScheme.primary, size: ResponsiveHelper.w(22)),
-              tooltip: "Remove set",
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            )
-          : null,
-    );
-  }
-
-  Widget _buildRowContent(
-    BuildContext context,
-    int index,
-    _SetData setData,
-    String previousText,
-    Color brandPurple,
-    Color borderTheme,
-    Color lineTheme,
-    bool isDark,
-  ) {
-    if (widget.variant == LogSetCardVariant.timed) {
-      return _buildTimedRow(context, index, setData, previousText, brandPurple, borderTheme, lineTheme, isDark);
-    } else if (widget.variant == LogSetCardVariant.bodyweight) {
-      return _buildBodyweightRow(context, index, setData, previousText, brandPurple, borderTheme, lineTheme, isDark);
-    } else {
-      return _buildWeightedRow(context, index, setData, previousText, brandPurple, borderTheme, lineTheme, isDark);
-    }
-  }
-
-  Widget _buildWeightedRow(
-    BuildContext context,
-    int index,
-    _SetData setData,
-    String previousText,
-    Color brandPurple,
-    Color borderTheme,
-    Color lineTheme,
-    bool isDark,
-  ) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Row(
-      children: [
-        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: _isLiveWorkout),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 3,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: index < _previousLogs.length ? () => _copyPreviousToCurrent(index) : null,
-            child: Text(
-              previousText,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(14),
-                color: index < _previousLogs.length ? brandPurple : colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 3,
-          child: TextField(
-            controller: setData.weightTextController,
-            focusNode: setData.weightFocusNode,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textAlign: TextAlign.center,
-            textAlignVertical: TextAlignVertical.center,
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(15),
-              fontWeight: FontWeight.bold,
-              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
-            ),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: colorScheme.surfaceContainerHighest,
-              contentPadding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(10.0)),
-              isDense: true,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                borderSide: BorderSide(
-                  color: colorScheme.outlineVariant,
-                  width: 1.5,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                borderSide: BorderSide(
-                  color: brandPurple,
-                  width: 1.5,
-                ),
-              ),
-            ),
-            inputFormatters: [weightInputFormatter],
-            onChanged: (val) {
-              setState(() {
-                setData.markTouched();
-                setData.weight = parseWeight(val);
-                if (val.trim().isEmpty) {
-                  setData.isCompleted = false;
-                }
-                _notifyChanges();
-              });
-            },
-          ),
-        ),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 3,
-          child: TextField(
-            controller: setData.repsTextController,
-            focusNode: setData.repsFocusNode,
-            keyboardType: TextInputType.number,
-            textAlign: TextAlign.center,
-            textAlignVertical: TextAlignVertical.center,
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(15),
-              fontWeight: FontWeight.bold,
-              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
-            ),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: colorScheme.surfaceContainerHighest,
-              contentPadding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(10.0)),
-              isDense: true,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                borderSide: BorderSide(
-                  color: colorScheme.outlineVariant,
-                  width: 1.5,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                borderSide: BorderSide(
-                  color: brandPurple,
-                  width: 1.5,
-                ),
-              ),
-            ),
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (val) {
-              setState(() {
-                setData.markTouched();
-                setData.reps = int.tryParse(val) ?? 0;
-                if (val.trim().isEmpty) {
-                  setData.isCompleted = false;
-                }
-                _notifyChanges();
-              });
-            },
-          ),
-        ),
-        if (widget.showCheckmark) ...[
-          SizedBox(width: ResponsiveHelper.w(8)),
-          _isLiveWorkout
-              ? _buildTickButton(index, setData, colorScheme)
-              : _buildRemoveSetButton(index, colorScheme),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildBodyweightRow(
-    BuildContext context,
-    int index,
-    _SetData setData,
-    String previousText,
-    Color brandPurple,
-    Color borderTheme,
-    Color lineTheme,
-    bool isDark,
-  ) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Row(
-      children: [
-        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: _isLiveWorkout),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 3,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: index < _previousLogs.length ? () => _copyPreviousToCurrent(index) : null,
-            child: Text(
-              previousText,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(14),
-                color: index < _previousLogs.length ? brandPurple : colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 6,
-          child: TextField(
-            controller: setData.repsTextController,
-            focusNode: setData.repsFocusNode,
-            keyboardType: TextInputType.number,
-            textAlign: TextAlign.center,
-            textAlignVertical: TextAlignVertical.center,
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(15),
-              fontWeight: FontWeight.bold,
-              color: setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
-            ),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: colorScheme.surfaceContainerHighest,
-              contentPadding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(10.0)),
-              isDense: true,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                borderSide: BorderSide(
-                  color: colorScheme.outlineVariant,
-                  width: 1.5,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                borderSide: BorderSide(
-                  color: brandPurple,
-                  width: 1.5,
-                ),
-              ),
-            ),
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (val) {
-              setState(() {
-                setData.markTouched();
-                setData.reps = int.tryParse(val) ?? 0;
-                if (val.trim().isEmpty) {
-                  setData.isCompleted = false;
-                }
-                _notifyChanges();
-              });
-            },
-          ),
-        ),
-        if (widget.showCheckmark) ...[
-          SizedBox(width: ResponsiveHelper.w(8)),
-          _isLiveWorkout
-              ? _buildTickButton(index, setData, colorScheme)
-              : _buildRemoveSetButton(index, colorScheme),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildTimedRow(
-    BuildContext context,
-    int index,
-    _SetData setData,
-    String previousText,
-    Color brandPurple,
-    Color borderTheme,
-    Color lineTheme,
-    bool isDark,
-  ) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final timeStr = setData.formatDuration();
-    final hasTarget = setData.targetMs > 0;
-    final isRunning = setData.isRunning;
-    final isCompleted = setData.isCompleted;
-
-    return Row(
-      children: [
-        _buildSetNumberColumn(context, index, setData, colorScheme, showRemoveButton: true),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 3,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: index < _previousLogs.length ? () => _copyPreviousToCurrent(index) : null,
-            child: Text(
-              previousText,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(14),
-                color: index < _previousLogs.length ? brandPurple : colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
-        SizedBox(width: ResponsiveHelper.w(8)),
-        Expanded(
-          flex: 6,
-          child: GestureDetector(
-            onTap: () => _showTimeAdjustmentBottomSheet(context, index),
-            child: Container(
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(8.0)),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                border: Border.all(
-                  color: isRunning
-                      ? brandPurple
-                      : colorScheme.outlineVariant,
-                  width: 1.5,
-                ),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text.rich(
-                  TextSpan(
-                    // Not started: just the target, greyed out.
-                    text: timeStr == '—' && hasTarget ? setData.formatTarget() : timeStr,
-                    children: [
-                      if (timeStr != '—' && hasTarget)
-                        TextSpan(
-                          text: ' / ${setData.formatTarget()}',
-                          style: TextStyle(
-                            fontSize: ResponsiveHelper.sp(12),
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(15),
-                    fontWeight: FontWeight.bold,
-                    color: isRunning
-                        ? brandPurple
-                        : (timeStr == '—' || setData.isSuggestion ? colorScheme.onSurfaceVariant : colorScheme.onSurface),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (widget.showCheckmark) ...[
-          SizedBox(width: ResponsiveHelper.w(8)),
-          SizedBox(
-            width: ResponsiveHelper.w(44),
-            height: ResponsiveHelper.h(40),
-            child: isCompleted && !isRunning
-                ? TextButton(
-                    onPressed: () {
-                      setState(() {
-                        setData.resetTimer(() {});
-                        setData.isCompleted = false;
-                        _notifyChanges();
-                      });
-                    },
-                    style: TextButton.styleFrom(
-                      backgroundColor: colorScheme.surfaceContainerHighest,
-                      side: BorderSide(
-                        color: colorScheme.outlineVariant,
-                        width: 1.5,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                      ),
-                      padding: EdgeInsets.zero,
-                    ),
-                    child: Icon(
-                      Icons.restart_alt,
-                      color: colorScheme.onSurfaceVariant,
-                      size: ResponsiveHelper.w(18),
-                    ),
-                  )
-                : TextButton(
-                    onPressed: () => _toggleTimer(index),
-                    style: TextButton.styleFrom(
-                      backgroundColor: isRunning
-                          ? (isDark ? const Color(0xFF2A1616) : const Color(0xFFFEE2E2))
-                          : colorScheme.surfaceContainerHighest,
-                      side: BorderSide(
-                        color: isRunning
-                            ? Colors.red
-                            : colorScheme.outlineVariant,
-                        width: 1.5,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                      ),
-                      padding: EdgeInsets.zero,
-                    ),
-                    child: Icon(
-                      isRunning ? Icons.stop : Icons.play_arrow,
-                      color: isRunning
-                          ? Colors.red
-                          : colorScheme.onSurfaceVariant,
-                      size: ResponsiveHelper.w(18),
-                    ),
-                  ),
-          ),
-        ],
       ],
     );
   }

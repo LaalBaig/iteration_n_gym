@@ -20,6 +20,8 @@ class PrTracker {
   /// Only the sets no other set matches or beats: all a new one must beat.
   final List<({double weight, int amount})> _best = [];
 
+  bool get isEmpty => _best.isEmpty;
+
   ({double weight, int amount})? _score(double weight, int reps, int seconds) {
     final score = switch (variant) {
       LogSetCardVariant.weighted => (weight: weight, amount: weight > 0 ? reps : 0),

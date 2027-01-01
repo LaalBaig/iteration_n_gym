@@ -37,6 +37,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// Heatmap steps: nothing, then weak to strong.
   final List<Color> heat;
 
+  /// Quiet fields and blocks inside a card.
+  Color get field => heat[0];
+
   static const dark = AppPalette(
     page: Color(0xFF000000),
     card: Color(0xFF242429),

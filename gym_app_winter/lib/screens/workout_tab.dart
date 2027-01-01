@@ -121,10 +121,10 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
     setState(() => _deleted.add(id));
     await db.deleteRoutine(id);
     if (!mounted) return;
-    showUndo(
+    showAppMessage(
       context,
       '${routine.routine.title} deleted',
-      () async {
+      onUndo: () async {
         await db.restoreRoutine(routine);
         if (mounted) setState(() => _deleted.remove(id));
       },

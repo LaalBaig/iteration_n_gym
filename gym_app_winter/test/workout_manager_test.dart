@@ -361,15 +361,47 @@ void main() {
       final earlier = DateTime.now().subtract(const Duration(minutes: 30));
       manager.setStartTime(earlier);
       expect(manager.elapsedSeconds, inInclusiveRange(1799, 1801));
-      expect(manager.formattedDuration, startsWith('30m'));
+      expect(manager.formattedDuration, startsWith('30:0'));
 
       manager.setStartTime(DateTime.now().add(const Duration(hours: 1)));
       expect(manager.elapsedSeconds, 0);
     });
 
-    test('durations over an hour are shown as hours and minutes', () {
+    test('an exercise moves to the place the list gives', () {
+      for (final name in ['A', 'B', 'C']) {
+        manager.addExercise(Exercise(id: name, name: name, lastLog: '', category: 'Chest'));
+      }
+      List<String> order() => [for (final e in manager.activeExercises) e.name];
+      final before = order();
+      final a = before.indexOf('A');
+      manager.reorderExercises(a, a + 1); // one down
+      expect(order().sublist(a), ['B', 'A', 'C']);
+      manager.reorderExercises(a + 1, a);
+      expect(order(), before);
+    });
+
+    test('a removed exercise comes back with its place, sets and note', () {
+      for (final name in ['A', 'B', 'C']) {
+        manager.addExercise(Exercise(id: name, name: name, lastLog: '', category: 'Chest'));
+      }
+      manager.addLogsForExercise('B', [{'weight': 60, 'reps': 8, 'isCompleted': 1}]);
+      manager.setNoteForExercise('B', 'Wide grip');
+      final before = manager.activeExercises.map((e) => e.name).toList();
+
+      final undo = manager.removeExercise('B');
+      expect(manager.activeExercises.map((e) => e.name), isNot(contains('B')));
+      expect(manager.completedSetsCount, 0);
+
+      undo();
+      undo(); // a second press changes nothing
+      expect(manager.activeExercises.map((e) => e.name), before);
+      expect(manager.completedSetsCount, 1);
+      expect(manager.getNoteForExercise('B'), 'Wide grip');
+    });
+
+    test('durations over an hour are shown with hours', () {
       manager.setStartTime(DateTime.now().subtract(const Duration(hours: 1, minutes: 5)));
-      expect(manager.formattedDuration, '1h 5m');
+      expect(manager.formattedDuration, startsWith('1:05:0'));
     });
   });
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gym_app_winter/main.dart';
 import 'package:gym_app_winter/services/notification_service.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class RestTimerNotifier extends ChangeNotifier {
@@ -143,29 +144,10 @@ class RestTimerNotifier extends ChangeNotifier {
     await Future.delayed(const Duration(milliseconds: 150));
     HapticFeedback.vibrate();
 
-    // Show 1-second toast
-    scaffoldMessengerKey.currentState?.clearSnackBars();
-    scaffoldMessengerKey.currentState?.showSnackBar(
-      SnackBar(
-        content: Text(
-          "Rest complete!",
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF5048D4),
-        duration: const Duration(seconds: 1),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        margin: EdgeInsets.fromLTRB(48, 0, 48, 80),
-        elevation: 6,
-      ),
-    );
+    final messenger = scaffoldMessengerKey.currentState;
+    if (messenger != null && messenger.mounted) {
+      showAppMessage(messenger.context, 'Rest is over', messenger: messenger, bottom: 100, seconds: 2);
+    }
   }
 
   void cancel() {

@@ -49,13 +49,13 @@ void main() {
 
   testWidgets('a live workout card shows the last note greyed out', (tester) async {
     await pump(tester, LogSetCard(exerciseName: 'Bench Press', onAddSet: () {}, onFinish: (_) {}));
-    expect(find.text('Last: Paused reps, wide grip'), findsOneWidget);
+    expect(find.text('Last time: Paused reps, wide grip'), findsOneWidget);
     await teardown(tester);
   });
 
   testWidgets('with no past note the card still says Add note', (tester) async {
     await pump(tester, LogSetCard(exerciseName: 'Bench Press', onAddSet: () {}, onFinish: (_) {}), withNotes: false);
-    expect(find.text('Add note...'), findsOneWidget);
+    expect(find.text('Add note'), findsOneWidget);
     await teardown(tester);
   });
 

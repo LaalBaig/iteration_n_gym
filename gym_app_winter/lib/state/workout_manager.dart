@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
@@ -321,14 +322,8 @@ class WorkoutManager extends ChangeNotifier {
     return volume;
   }
 
-  String get formattedDuration {
-    final elapsed = elapsedSeconds;
-    if (elapsed < 60) return "${elapsed}s";
-    if (elapsed >= 3600) return "${elapsed ~/ 3600}h ${(elapsed % 3600) ~/ 60}m";
-    final minutes = elapsed ~/ 60;
-    final seconds = elapsed % 60;
-    return "${minutes}m ${seconds}s";
-  }
+  /// "24:18", "1:05:12".
+  String get formattedDuration => formatClock(elapsedSeconds);
 
   /// Corrects when the session started (e.g. the user forgot to start it).
   /// Clamped to now so the duration can't go negative.
@@ -671,19 +666,41 @@ class WorkoutManager extends ChangeNotifier {
     _changed();
   }
 
-  void removeExercise(String exerciseName) {
-    _activeExercises.removeWhere((e) => e.name == exerciseName);
-    if (_workoutLogs.containsKey(exerciseName)) {
-      final sets = _workoutLogs[exerciseName] ?? [];
-      _setsCount = (_setsCount - sets.length).clamp(0, double.infinity).toInt();
-      _workoutLogs.remove(exerciseName);
-    }
-    _exerciseNotes.remove(exerciseName);
-    _pendingCatalog.remove(exerciseName);
-    if (_currentExerciseName == exerciseName) {
+  /// Takes the exercise out with its sets and note. Returns how to put it back.
+  VoidCallback removeExercise(String exerciseName) {
+    final index = _activeExercises.indexWhere((e) => e.name == exerciseName);
+    final exercise = index == -1 ? null : _activeExercises.removeAt(index);
+    final sets = _workoutLogs.remove(exerciseName);
+    final note = _exerciseNotes.remove(exerciseName);
+    final pending = _pendingCatalog.remove(exerciseName);
+    final wasCurrent = _currentExerciseName == exerciseName;
+    _setsCount = max(0, _setsCount - (sets?.length ?? 0));
+    if (wasCurrent) {
       _currentExerciseName = _activeExercises.isNotEmpty ? _activeExercises.last.name : "No exercise";
     }
+    final session = _startTime;
     _changed();
+
+    return () {
+      // Another workout by now, or added again meanwhile.
+      if (!_isActive || _startTime != session || exercise == null) return;
+      if (_activeExercises.any((e) => e.name == exerciseName)) return;
+      _activeExercises.insert(min(index, _activeExercises.length), exercise);
+      if (sets != null) _workoutLogs[exerciseName] = sets;
+      if (note != null) _exerciseNotes[exerciseName] = note;
+      if (pending != null) _pendingCatalog[exerciseName] = pending;
+      if (wasCurrent) _currentExerciseName = exerciseName;
+      _setsCount += sets?.length ?? 0;
+      _changed();
+    };
+  }
+
+  /// "3 sets planned", "2 of 3 sets done".
+  String progressOf(String exerciseName) {
+    final sets = _setsOf(exerciseName);
+    final done = sets.where((s) => s['isCompleted'] == 1).length;
+    final total = sets.length == 1 ? '1 set' : '${sets.length} sets';
+    return done == 0 ? '$total planned' : '$done of $total done';
   }
 
   void replaceExercise(String oldName, Exercise newExercise) {
@@ -738,10 +755,9 @@ class WorkoutManager extends ChangeNotifier {
     _changed();
   }
 
+  /// [newIndex] is the place in the list without the moved exercise, as
+  /// `onReorderItem` gives it.
   void reorderExercises(int oldIndex, int newIndex) {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
     final Exercise exercise = _activeExercises.removeAt(oldIndex);
     _activeExercises.insert(newIndex, exercise);
     _changed();

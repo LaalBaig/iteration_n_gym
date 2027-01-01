@@ -151,7 +151,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Add set').last, 200, scrollable: find.byType(Scrollable).at(1));
     await tester.tap(find.text('Add set').last);
     await tester.pumpAndSettle();
-    expect(find.text('00:45.00'), findsNWidgets(2));
+    expect(find.text('0:45'), findsNWidgets(2));
     await tester.tap(find.text('Save'));
     await settleSave(tester);
     final sets = jsonDecode((await routines(tester)).single.exercises.last.sets!) as List;

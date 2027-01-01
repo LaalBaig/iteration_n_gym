@@ -15,7 +15,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Screen | State | Drawings (file names start with) |
 |---|---|---|
 | Workout tab | **Built.** Agreed: purple, text link. Redrawn with the one system | `N1`, new user `N2` (before: `H1-Link`, `H3-New-User`) |
-| Active workout | Agreed | `N14` for the screen and its bottom bar; `N15` for the exercise list; `N13` for the target and start time sheets; `N6` options; `N7` no exercises yet (before: `W1` to `W5`, `N3` to `N5`, `N9` to `N12`) |
+| Active workout | **Built.** Agreed. Its set rows are also in the exercise page, the routine editor and the past-workout editor | `N14` for the screen and its bottom bar; `N15` for the exercise list; `N13` for the target and start time sheets; `N6` options; `N7` no exercises yet (before: `W1` to `W5`, `N3` to `N5`, `N9` to `N12`) |
 | Save workout | Agreed | `N13-Save` |
 | New record, and workout summary (FT-31) | Agreed | `N16`, `N17` |
 | Stats tab (FT-29) | Agreed | `N8` (before: `X1` to `X6`) |

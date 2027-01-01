@@ -653,7 +653,7 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
 
         return Padding(
           key: exercise.id == _newlyAddedExerciseId ? _newlyAddedCardKey : null,
-          padding: EdgeInsets.only(bottom: 24.0, left: 24.0, right: 24.0),
+          padding: const EdgeInsets.only(bottom: 8, left: 16, right: 16),
           child: LogSetCard(
             key: ValueKey(exercise.id),
             exerciseName: exercise.name,

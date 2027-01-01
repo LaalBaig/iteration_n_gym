@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
 
 /// Opens the design's bottom sheet: a title, an optional text, and [children]
 /// (normally full-width buttons) 8 apart. The result is what they pop.
+///
+/// With [scrolls] false the children must limit their own height (a
+/// `Flexible` list, for example).
 Future<T?> showAppSheet<T>(
   BuildContext context, {
   required String title,
   String? text,
+  bool scrolls = true,
   required List<Widget> Function(BuildContext sheetContext) children,
 }) {
   final p = context.palette;
@@ -22,14 +27,17 @@ Future<T?> showAppSheet<T>(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppSize.sheetRadius)),
     ),
     clipBehavior: Clip.antiAlias,
-    builder: (sheetContext) => SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
+    builder: (sheetContext) {
+      final keyboard = MediaQuery.viewInsetsOf(sheetContext).bottom;
+      final padding = EdgeInsets.fromLTRB(
         AppSize.margin,
         AppSize.section,
         AppSize.margin,
-        MediaQuery.viewPaddingOf(sheetContext).bottom.clamp(AppSize.margin, 34),
-      ),
-      child: Column(
+        keyboard > 0
+            ? keyboard + AppSize.margin
+            : MediaQuery.viewPaddingOf(sheetContext).bottom.clamp(AppSize.margin, 34),
+      );
+      final content = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -38,30 +46,70 @@ Future<T?> showAppSheet<T>(
             const SizedBox(height: 8),
             Text(text, style: AppText.secondary.copyWith(color: p.secondary)),
           ],
-          const SizedBox(height: 20),
+          SizedBox(height: text == null ? 12 : 20),
           for (final (i, child) in children(sheetContext).indexed) ...[
             if (i > 0) const SizedBox(height: 8),
             child,
           ],
         ],
-      ),
-    ),
+      );
+      return scrolls
+          ? SingleChildScrollView(padding: padding, child: content)
+          : Padding(padding: padding, child: content);
+    },
   );
 }
 
-/// Says what was just done, with "Undo" for a few seconds.
-void showUndo(BuildContext context, String message, VoidCallback onUndo, {double bottom = AppSize.margin}) {
+/// A choice in a sheet's list: icon, then text.
+class AppSheetRow extends StatelessWidget {
+  const AppSheetRow({super.key, required this.icon, required this.label, required this.onTap, this.danger = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = danger ? context.palette.red : context.palette.text;
+    return BouncingButton(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Row(
+          children: [
+            Icon(icon, size: 24, color: color),
+            const SizedBox(width: 12),
+            Expanded(child: Text(label, style: AppText.row.copyWith(color: color))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A short message above the bottom bar, with "Undo" when there is [onUndo].
+/// Pass [messenger] where [context] has none above it.
+void showAppMessage(
+  BuildContext context,
+  String message, {
+  VoidCallback? onUndo,
+  double bottom = AppSize.margin,
+  int seconds = 4,
+  ScaffoldMessengerState? messenger,
+}) {
   final p = context.palette;
-  ScaffoldMessenger.of(context)
+  (messenger ?? ScaffoldMessenger.of(context))
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
       behavior: SnackBarBehavior.floating,
       persist: false,
+      duration: Duration(seconds: seconds),
       elevation: 0,
       backgroundColor: p.raised,
       margin: EdgeInsets.fromLTRB(AppSize.margin, 0, AppSize.margin, bottom),
       shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.cardRadius)),
       content: Text(message, style: AppText.link.copyWith(color: p.text)),
-      action: SnackBarAction(label: 'Undo', textColor: p.purple, onPressed: onUndo),
+      action: onUndo == null ? null : SnackBarAction(label: 'Undo', textColor: p.purple, onPressed: onUndo),
     ));
 }

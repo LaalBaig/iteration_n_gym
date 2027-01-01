@@ -15,7 +15,7 @@ The code is the source of truth. If a doc disagrees with the code, trust the cod
 
 ```sh
 flutter pub get
-flutter analyze                    # baseline is 7 infos, 0 errors — don't add new ones
+flutter analyze                    # baseline is 5 infos, 0 errors — don't add new ones
 flutter test                       # test/ — WorkoutManager, HistoryTile, widget smoke test
 dart run build_runner build --delete-conflicting-outputs   # after ANY change to lib/database/database.dart
 ```
@@ -54,7 +54,7 @@ Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstrack
 
 1. Merge the release branch into `main` (`--no-ff`) and build from `main`.
 2. Bump `version:` in `pubspec.yaml` — the only place; iOS (`FLUTTER_BUILD_NAME/NUMBER`) and Android (`flutter.versionCode`) both read it. The build number must exceed **every** build ever uploaded to either store (Play counts uploads that never went live — check App bundle explorer). The version name must be higher than the last one Apple approved, or the upload is refused.
-3. `flutter analyze` (baseline 7 infos, 0 errors) and `flutter test`.
+3. `flutter analyze` (baseline 5 infos, 0 errors) and `flutter test`.
 4. `flutter clean && flutter pub get` (always, if native plugins changed since the last release), then `flutter build ipa --release` and `flutter build appbundle --release`.
 5. iOS: Xcode → Window → Organizer → `build/ios/archive/Runner.xcarchive` → Distribute → App Store Connect. Then TestFlight → + Version → attach build → Submit for Review.
 6. Android: upload `build/app/outputs/bundle/release/app-release.aab` to Internal testing, then promote to Production as a staged rollout.
@@ -71,9 +71,9 @@ Traps:
 - `ExerciseLogs` link to exercises by **`exerciseId`** (v13; nullable, not a declared FK). Always set it when inserting logs. `exerciseName` is only a display snapshot. Permanent delete nulls the id and relabels logs `"[Name] (Deleted)"` (`_detachLogs`). Routes still pass names; resolve with `resolveExerciseId()`.
 - Exercise visibility uses two flags: `isDeleted` + `isTracked`. "Recently Deleted" = `isDeleted && isTracked`; `isDeleted && !isTracked` is a hidden limbo state. Get this wrong and duplicate-name checks misfire.
 - Timed sets: only mark `isCompleted` when duration ≥ 1000 ms, or zero-length sets leak into the DB.
-- Timed set maps: `time` = seconds done, `targetTime` = seconds to stop at (never counts as done), `runningSinceMs` = running. `WorkoutManager` owns the stopping (`_armSetAlarm` / `_onSetAlarm`); `LogSetCard` only displays it, because cards scrolled off screen are disposed.
+- Timed set maps: `time` = seconds done, `targetTime` = seconds to stop at (never counts as done), `runningSinceMs` = running. `WorkoutManager` owns the stopping (`_armSetAlarm` / `_onSetAlarm`); `LogSetCard` only displays it, because the page with the cards may be closed.
 - `SystemSound.play(SystemSoundType.alert)` is silent on iOS and Android. For an audible alert use a notification with `presentSound: true` (`NotificationService.playSetComplete` / `playRestComplete`). This works in the foreground only because `AppDelegate.swift` sets `UNUserNotificationCenter.current().delegate`; without it iOS drops the sound.
-- A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16). Exception: values a routine filled in (`isPrefilled: 1` in the set map) are a greyed-out suggestion and count only once ticked or edited (user decision, session 22).
+- A set is saved when it has valid values for its type (`WorkoutManager._isSetLogged` → `_hasSetValues`), ticked or not. The tick is progress + rest timer only; don't make saving depend on it (user decision, session 16). Exception: values a routine or "Add set" filled in (`isPrefilled: 1` in the set map) are a greyed-out suggestion and count only once ticked or edited (user decision, session 22).
 - `Exercises.category` is not just a label: `Cardio` makes an exercise timed (`variantFor`). When muscles change, pick the category with `categoryForType()`.
 - A custom exercise's type can change, so never read a saved set with the exercise's own type: use `loggedVariant(log, currentVariant)`. Sets from before the change carry `ExerciseLogs.loggedAs`; keep it when rewriting logs.
 - Renaming an exercise must update `ExerciseLogs`, `RoutineExercises` and the active workout: use `updateCustomExercise()` plus `WorkoutManager.renameExercise()`.

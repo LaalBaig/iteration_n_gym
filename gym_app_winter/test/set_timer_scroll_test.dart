@@ -10,19 +10,18 @@ import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
-import 'package:gym_app_winter/palette/color_scheme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Backlog FT-02, on the real workout screen: its list throws cards away when
-/// they scroll out of view.
+/// Backlog FT-02, on the real workout screen.
 void main() {
-  testWidgets('a set timer keeps running while its card is scrolled away', (tester) async {
+  testWidgets('a set timer keeps running while its card is out of view', (tester) async {
     tester.view.physicalSize = const Size(440 * 3, 956 * 3); // iPhone 17 Pro Max
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final manager = WorkoutManager();
     late AppDatabase db;
     late Directory dir;
+    late Widget app;
     // Started 20 s ago, as pressing play then would have stored it.
     final since = DateTime.now().millisecondsSinceEpoch - 20000;
 
@@ -43,46 +42,43 @@ void main() {
       for (var i = 0; i < 8; i++) {
         manager.addExercise(Exercise(id: 'e$i', name: 'Lift $i', lastLog: '', category: 'Chest'));
       }
-      await tester.pumpWidget(MaterialApp(
-        theme: ThemeData(extensions: const [
-          RestTimerTheme(
-            buttonActiveBg: Colors.blue,
-            buttonInactiveBg: Colors.blue,
-            buttonActiveTextColor: Colors.white,
-            buttonInactiveTextColor: Colors.white,
-            popupBg: Colors.white,
-            popupTextColor: Colors.black,
-            trackColor: Colors.grey,
-            arcColor: Colors.blue,
-            adjustBtnBg: Colors.grey,
-            adjustBtnTextColor: Colors.black,
-          ),
-        ]),
+      app = MaterialApp(
         // The test font is twice as wide as the real one; don't overflow.
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.5)),
           child: child!,
         ),
         home: const ActiveWorkoutScreen(),
-      ));
+      );
+      await tester.pumpWidget(app);
       await Future.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    expect(find.byIcon(Icons.stop), findsOneWidget);
+    final time = find.textContaining(RegExp(r'^0:2\d of 5:00$'), findRichText: true);
+    expect(time, findsOneWidget);
+    expect(find.text('Stop Plank, set 1'), findsOneWidget);
 
-    final list = find.byType(ListView).first;
-    for (var round = 0; round < 2; round++) {
-      await tester.drag(list, const Offset(0, -2500));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Plank', skipOffstage: false), findsNothing); // really gone
-      expect(manager.getLogsForExercise('Plank')!.single['runningSinceMs'], since);
+    // Scrolled away and back.
+    final list = find.byType(SingleChildScrollView).first;
+    await tester.drag(list, const Offset(0, -2500));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(manager.getLogsForExercise('Plank')!.single['runningSinceMs'], since);
+    await tester.drag(list, const Offset(0, 5000));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(time, findsOneWidget);
 
-      await tester.drag(list, const Offset(0, 5000));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byIcon(Icons.stop), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^00:2\d\.\d\d / 05:00$'), findRichText: true), findsOneWidget);
-    }
+    // Left and opened again: the card is made anew.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app);
+    await tester.pump();
+    expect(time, findsOneWidget);
+
+    // The bar at the bottom stops it, and the rest starts.
+    await tester.tap(find.text('Stop Plank, set 1'));
+    await tester.pump();
+    expect(manager.getLogsForExercise('Plank')!.single['isCompleted'], 1);
+    expect(time, findsNothing);
+    expect(find.text('Skip'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     var drained = false;

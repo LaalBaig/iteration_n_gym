@@ -73,6 +73,14 @@ List<Map<String, dynamic>> logsToSetMaps(List<ExerciseLog> logs, LogSetCardVaria
   }).toList();
 }
 
+/// "0:45", "1:30", "1:05:12".
+String formatClock(int seconds) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final hours = seconds ~/ 3600;
+  final minutes = seconds % 3600 ~/ 60;
+  return hours > 0 ? '$hours:${two(minutes)}:${two(seconds % 60)}' : '$minutes:${two(seconds % 60)}';
+}
+
 String _mmss(int seconds) =>
     '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 

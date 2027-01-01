@@ -74,7 +74,7 @@ Top-level UI pages, one per route. Full list:
 - **`exercises_tab_landing.dart`**: The Exercises tab — browseable exercise catalog.
 - **`stats_tab.dart`**: Stats tab — one period selector (week/month/year/all) drives every card except Personal Records (all time). Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
-- **`active_workout_screen.dart`**: The live workout session view.
+- **`active_workout_screen.dart`**: The live workout session view: header with the running time, all exercise cards, and a bottom bar that follows the moment (exercises + rest, running rest, running timed set).
 - **`add_exercise_screen.dart`**: Search and add exercises to an active workout.
 - **`workout_summary_screen.dart`**: Post-workout review shown after finishing.
 - **`save_workout_screen.dart`**: Intermediate screen for naming/saving a workout.
@@ -94,7 +94,9 @@ Reusable UI components. Organized by concern:
 
 **Active Workout / Logging**
 - `log_set_card.dart`: Set-logging form with weighted / bodyweight / timed variants (`LogSetCardVariant`).
-- `rest_timer_button.dart`: Interactive button for starting/stopping the rest timer.
+- `swipe_to_remove.dart`: Set row that slides left to show "Remove".
+- `wheel_sheets.dart`: Sheets with wheels: target / time of a timed set, start time of the workout.
+- `rest_timer_button.dart`: (exercise page) Interactive button for starting/stopping the rest timer.
 - `minimized_workout_bar.dart`: Floating bar shown when a workout is minimized.
 - `confirm_log.dart`: Dialog/prompt to confirm logging a set.
 - `discard_workout_dialog.dart`: Confirmation dialog for discarding an active workout.
