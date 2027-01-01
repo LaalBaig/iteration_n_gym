@@ -24,7 +24,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Routine (new, edit), and add exercises | Agreed | `N20`, `N21` |
 | Exercises tab, and your own exercise (new, edit) | Agreed | `N22`, `N23` |
 | Recently deleted, and Profile | Agreed | `N25`, `N26` |
-| Explore routines, export, onboarding | Not started | |
+| Explore routines, export, onboarding | Agreed | `N27`, `N28`, `N29` |
 
 ## Decided by the owner
 
@@ -69,6 +69,11 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
     - **New settings:** the weekly goal (1 to 7 days), and "Auto" for the appearance (the app cannot go back to the iPhone's setting now).
     - **New rows:** "Credits and licences" (the credit of decision 33, and the software licences), the version, and "Privacy policy". Apple asks for that link inside the app; the owner must give the address.
 36. **A change of the weekly goal (FT-32):** the new goal starts in the current week. Earlier weeks keep the goal they had, so a higher goal cannot break a streak that exists. The app must save each goal with its start date.
+37. **Explore routines (`N27`):** the six ready-made routines in three groups (full body; push, pull, legs; upper and lower body), without "(PPL)" in the names. A tap shows the exercises with muscles, sets and reps. New: "Add all 3" for a group, and Undo. The page stays open after an add, and the row says "Added"; the same routine can be added again from its sheet.
+    - **Fix in the app:** 15 of the 19 exercise names in `explore_routines_screen.dart` are not in `assets/exercises.json` ("Bench Press (Barbell)"). Logging one makes a second exercise with its own history and without muscles. The drawings use names from the list (`READY` in script 24). "Triceps Extension (Cable)" and "Overhead Press (Dumbbell)" have no exact match, so check those two. Routines and logs that users already have need a safe plan first.
+38. **Export (`N28`):** the same choices as now: all workouts or one exercise, CSV or JSON. The button says what the file contains ("Export 231 workouts"). The list shows only exercises with sets. The page says that the app cannot read the file back in, and JSON is no longer called a backup, because there is no import.
+39. **Onboarding (`N29`):** name, body weight, weekly goal (new, 3 days selected), then a last page with the empty week and the goal. The name and the body weight can be skipped; the app requires the name now. No purple glow.
+    - **Fix in the app:** the body weight field must accept a comma, here and in Profile. Now it accepts only a point, so 78,5 cannot be typed on a phone with a comma keyboard.
 
 ## Proposed, not confirmed
 
@@ -135,19 +140,19 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 
 ## Order
 
-1. Done: all main screens are drawn and agreed. The screens that are not started are in the status table.
+1. Done: all screens are drawn and agreed.
 2. Release 1.2.0, then move to Xcode 27 (FT-27).
 3. In Flutter: shared styles and components first, then one screen at a time, in light and dark mode. Add a test that fails when a theme text colour has too little contrast. At the start of this work, the screens had 17 font sizes, 14 corner sizes, 24 gap sizes and 107 direct colours.
 
 ## How to change the drawings
 
 - Each script runs the one before it. Work in a copy, outside the repo. In an empty folder, with `R` as the path of the repo:
-  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/design/drawings/body_graves.json $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 23_profile.py`
-  This writes 190 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules. The index has 194 screens: `N24-Body-C` and `N24-Body-D` are only on the page, because their sources are not in the repo.
+  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/design/drawings/*.json $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 24_explore_export_onboarding.py`
+  This writes 206 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules. The index has 210 screens: `N24-Body-C` and `N24-Body-D` are only on the page, because their sources are not in the repo.
 - `support.js` shows a drawing in Chrome without the live page. It is for local tests only: never send it to the page.
 - `python3 shots.py 844 N20-Routine-New-Dark N21-Add-Dark` makes `s.png`, a picture of the named screens (844 is the height; up to 6 at once works well).
 - `bash press.sh N20-Routine-New-Dark` presses the controls in order and reports errors, cut text and missing values. It can leave a page early (a Back button), so a low count means that not all controls were tested. Test the main path with separate steps too.
-- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 36930 and is 844 high; start the next one at about y 38130, with its title 260 higher.
+- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 38130 and is 844 high; start the next one at about y 39330, with its title 260 higher.
 - The scripts share variable names, and later ones replace earlier ones (`S` is no longer the icon attributes after script 3). For new screens, start a new script and use `i2()` from script 8 for icons.
 - The owner can edit the page by hand. Before an update, read the live files and the live `canvas.json`, and keep every difference. Then send only the new files and the index.
 - The data in the drawings is an example.
