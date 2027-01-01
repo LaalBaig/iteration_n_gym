@@ -22,7 +22,8 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Exercise page (FT-30) | Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | History, and one past workout (view, edit, delete) | Agreed | `N18`, `N19` |
 | Routine (new, edit), and add exercises | Agreed | `N20`, `N21` |
-| Exercises tab, custom exercise, Explore routines, Recently Deleted, Profile, export, onboarding | Not started | |
+| Exercises tab, and your own exercise (new, edit) | Agreed | `N22`, `N23` |
+| Explore routines, Recently Deleted, Profile, export, onboarding | Not started | |
 
 ## Decided by the owner
 
@@ -57,6 +58,8 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 28. **Past workout (`N19`):** the same parts as the summary and the exercise page. New: volume, records on the sets, and a tap on an exercise opens its page. The number of exercises is not shown. Edit uses the set rows of Active workout without ticks, a minus on each row, and "Save changes" at the bottom. Delete asks first, then offers Undo.
 29. **Routine (`N20`):** the same set rows as the edit page of a past workout. "Save routine" is the main button. The order changes in the list with handles, not in a separate mode. The help banner becomes one text in the empty state. New: an exercise that the user did before starts with the sets of the last time, not with one empty set.
 30. **Add exercises (`N21`):** choose several exercises, then "Add 3 exercises" (the app adds one and closes). New: "Used recently", groups and a filter by muscle group, and search in muscle names too. The app has all this data. "Replace" still takes one tap. The same page serves an active workout and the Exercises tab; the question about a deleted exercise (`N21-Restore`) shows only there, as now.
+31. **Exercises tab (`N22`):** the order is by last use: Last 7 days, Last 4 weeks, Earlier, Not done yet. A row has the name, the muscles and the last date; "Yours" marks the user's own exercises. New: a filter by muscle group, and search in muscle names too. "+ Add" is small, at the top right, because logged exercises come into the list automatically; the large button shows only when the list is empty. Delete is a swipe with Undo. Recently deleted is a quiet button with a number, and shows only when it has something.
+32. **Your own exercise (`N23`):** "How you log it" is one choice (weight and reps, reps only, time) in place of "Exercise Type", "Advanced Options" and "Time-based?". The main muscle and the other muscles are chosen separately, and a body picture shows them. Name problems show below the name, with "Bring it back" for a deleted exercise. New: "Delete exercise" on the edit page (to Recently deleted, with Undo), and a question before changes are lost. During a workout with the exercise, the way to log it cannot change.
 
 ## Proposed, not confirmed
 
@@ -130,12 +133,12 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 ## How to change the drawings
 
 - Each script runs the one before it. Work in a copy, outside the repo. In an empty folder, with `R` as the path of the repo:
-  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 20_routine.py`
-  This writes all 148 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules.
+  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 21_exercises.py`
+  This writes all 169 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules.
 - `support.js` shows a drawing in Chrome without the live page. It is for local tests only: never send it to the page.
 - `python3 shots.py 844 N20-Routine-New-Dark N21-Add-Dark` makes `s.png`, a picture of the named screens (844 is the height; up to 6 at once works well).
 - `bash press.sh N20-Routine-New-Dark` presses the controls in order and reports errors, cut text and missing values. It can leave a page early (a Back button), so a low count means that not all controls were tested. Test the main path with separate steps too.
-- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 31610 and is 1356 high; start the next one at about y 33320, with its title 260 higher.
+- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 33320 and is 1990 high; start the next one at about y 35670, with its title 260 higher.
 - The scripts share variable names, and later ones replace earlier ones (`S` is no longer the icon attributes after script 3). For new screens, start a new script and use `i2()` from script 8 for icons.
 - The owner can edit the page by hand. Before an update, read the live files and the live `canvas.json`, and keep every difference. Then send only the new files and the index.
 - The data in the drawings is an example.
