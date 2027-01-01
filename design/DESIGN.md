@@ -14,10 +14,12 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 
 | Screen | State | Drawings (file names start with) |
 |---|---|---|
-| Workout tab | Agreed: purple, text link | `H1-Link`, new user `H3-New-User` |
-| Active workout | Drawn, waiting for the owner's comments | `W1` to `W5` |
-| Stats tab (FT-29) | Next | |
-| Exercise page (FT-30) | Next | |
+| Workout tab | Agreed: purple, text link. Redrawn with the one system | `N1`, new user `N2` (before: `H1-Link`, `H3-New-User`) |
+| Active workout | Agreed | `N14` for the screen and its bottom bar; `N15` for the exercise list; `N13` for the target and start time sheets; `N6` options; `N7` no exercises yet (before: `W1` to `W5`, `N3` to `N5`, `N9` to `N12`) |
+| Save workout | Agreed | `N13-Save` |
+| New record, and workout summary (FT-31) | Agreed | `N16`, `N17` |
+| Stats tab (FT-29) | Agreed | `N8` (before: `X1` to `X6`) |
+| Exercise page (FT-30) | Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | All other screens | Not started | |
 
 ## Decided by the owner
@@ -25,23 +27,43 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 1. **Colour:** graphite and one purple. Copper and lime were drawn and not chosen.
 2. **Font:** keep DM Sans.
 3. **Start workout** is fixed above the tab bar. It is the only solid white shape on the screen (black in light mode).
-4. **Routines are a list**, not tiles. "+ Create" is a labelled, outlined button; Explore is quieter text.
+4. **Routines are a list**, not tiles. "+ Create" is a labelled, filled button (it was outlined before); Explore is quieter text.
 5. **History tile:** two columns. Left, a 9 week heatmap; right, the week streak, the records this month, and a "View history" text link. The whole tile opens the history. No title row, no "See all": they broke the balance.
 6. **No badges or medals** for streaks. Records are the reward.
 7. **No "Last workout" tile** on the Workout tab.
 8. An earlier purple hero card with totals and a streak was "too heavy" (roadmap 7c). Keep this tile quiet.
 
+9. **One system for spacing and corners**, close to Apple's, on all screens.
+10. **Few hard lines.** Lines between rows are subtle and do not go edge to edge, as in the iPhone Settings app. The values are in "Spacing, corners and lines".
+11. **Stats tab:** three cards (volume, muscles, exercises) in place of six. Rolling periods (7 days, 4 weeks, 12 months, all time) in place of calendar periods, which are empty on the first day. The body view (FT-25) and the radar (FT-24) are two views of the muscles card. On the radar, a set counts once for each body region, at its highest value.
+12. **Weekly goal:** 3 training days by default.
+13. **The owner often switches between two exercises** in a workout.
+14. **Active workout: exercises always stay open** (`N12`). No exercise is closed or made smaller, also when it is not in use, finished or not started. There is no close arrow. Finished sets stay visible.
+15. **Any order (`N14`):** most users do not follow the order of the routine, so the app does not guess the next set. No "Complete set" button at the bottom: the tick in the row logs the set. The next open set of every exercise has the same strength; there is no "current" exercise. The page does not scroll by itself. The bottom bar has "Exercises" (a list with progress; a tap jumps to the exercise; "Add exercise") and "Rest". The list stays available during a rest or a timed set. Each row has a handle to change the order (`N15`); this takes the place of the separate reorder page, and "Reorder exercises" in the options opens this list. The routine keeps its own order. The live notification keeps the app's rule: it continues from the exercise where the last set was done.
+16. **Add and remove a set (Active workout):** "Add set" is a filled grey button below the last set, with a minus button beside it that removes the last set if it is not done. To remove any other set, swipe its row left or tap its number, then tap Remove. "Undo" shows after each removal. The last remaining set cannot be removed. This replaces the plain "Add set" in `N3` and `N9`, which had no way to remove a set.
+17. **A log, not a to-do list (`N11`):** finished sets never fold or disappear. They stay with their numbers at full strength; only the field boxes go. The tick is a square the size of a field, not a round checkbox. Set rows are 52 high.
+18. **Notes:** each exercise has a note field below its name. It shows this workout's note, or the last one in grey ("Last time: ..."), with "Add note" or "Edit" in purple. It opens a sheet. The "Log sets" sheet has the same field.
+19. **Start time (`N13`):** a tap on the workout time changes only the start; a small pencil shows that this is possible. A time later than now means yesterday, and the sheet says so. The end time is only on the save screen.
+20. **Finish (`N13`):** possible at any time when one set is logged. The save screen says how many sets are not done and will not be saved, and how many typed sets without a tick are saved (the app's rule now).
+21. **Set states:** suggestion = grey numbers; typed, no tick = full-strength numbers and a purple tick without fill, and it counts; done = filled purple tick, no boxes. "Skipped" shows below the previous set. A gold star below the set number is a record.
+22. **Timed sets:** the square button is "play", and a running set shows a large time. A tap on the time sets a target ("Log as done" skips the timer) or corrects a finished set.
+23. **The summary rewards the user:** records, the weekly streak and the like come first, not only totals.
+24. **New record (`N16`, FT-31):** when the ticked set beats all earlier workouts, the tick turns gold with a star, the numbers turn gold, and one line above the bar says what was beaten. A stronger vibration. About 4 seconds, then the small star stays. Once per exercise in a workout; never the first time an exercise is logged. No confetti. With "reduce motion" on, there is no animation.
+25. **Workout summary (`N17`):** the title is the best true thing: new records, else weekly goal reached, else "Workout done" ("First workout done" for a new user). Then: records, this week with the streak, "Better than last time" (only when something is better), and the workout with "View or edit". Never negative: no "streak lost"; when the goal cannot be reached this week, show only the days. Record text: "Your heaviest yet" or, for more reps at a lower weight, "Your most reps at 70 kg".
+26. **Exercise page:** the order is your best, last time, progress, earlier sessions, notes. "Log sets" is the main button and opens a sheet, in place of the card at the top. "Best" is the heaviest set (then the most reps), the most reps, or the longest time. The chart uses dates, and its first measure is the heaviest set, not volume. "Past week" is removed: one exercise has one or two sessions in a week. After one session there is no chart.
+
 ## Proposed, not confirmed
 
-- **Weekly streak:** a week counts when the weekly goal of training days is met (proposed default: 3, user can change it). Rest days do not break it, and the current week cannot break it until it ends. The app has no streak code now (`weekStreak` was removed) and no weekly goal setting.
+- **New work for the streak (FT-32):** the app has no streak calculation and no weekly goal setting. Workouts already have the dates, so no new data is needed except the goal.
+- **Cards, not full width:** cards keep the 16 page margin on all screens. Full width gives 32 points more, and the set row does not need them.
+- **Weekly streak:** a week counts when the weekly goal of training days is met (default 3, decided; the user can change it). Rest days do not break it, and the current week cannot break it until it ends. The app has no streak code now (`weekStreak` was removed) and no weekly goal setting.
 - **Hide zeros:** no "0 records" line; no streak line before the first full week.
 - **New user:** two of the app's ready-made routines with an "Add" button, in place of an empty box.
-- **Active workout:** one main button at the thumb says what comes next (complete set, rest, stop). Other exercises are closed to one line. Finish is a quiet grey button. The "coming soon" buttons (Settings, Add To Superset) are removed.
-- **Open questions:** does the owner often switch between two exercises (then more than one must stay open)? Is 3 days a good default goal?
+- **Active workout:** the bottom bar is for rest, stop and a jump to an exercise. Finish is a quiet grey button. The "coming soon" buttons (Settings, Add To Superset) are removed.
 
 ## Rules for every screen
 
-- **One main action** per screen: solid white (black in light mode), near the thumb. Nothing else is solid white. The one addition is "Skip rest", which takes the main button's place during a rest.
+- **One main action** per screen: solid white (black in light mode), near the thumb. Nothing else is solid white. Active workout is the exception: its action is the tick in each row, and only "Skip" (rest) and "Stop" (timed set) are solid white.
 - **Purple** means progress (trained days, ticks, bars) and text links. **Gold** is only for records. **Red** is only for delete and discard.
 - **Depth comes from layers**, not borders and shadows: page, card, raised.
 - **Text:** three strengths at most, and never half-transparent grey. Contrast at least 4.5:1.
@@ -56,7 +78,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Page | `#000000` | `#F2F2F6` |
 | Card | `#242429` | `#FFFFFF` |
 | Raised | `#3A3A42` | `#E7E7EE` |
-| Line | `#4A4A54` | `#D9D9E1` |
+| Line (outline of a tick circle, selected part of a switch in dark mode) | `#4A4A54` | `#D9D9E1` |
 | Text | `#FFFFFF` | `#111114` |
 | Secondary text | `#B9B9C3` | `#5A5A64` |
 | Purple / on purple | `#A99CFF` / `#0E0A2A` | `#4C3BC9` / `#FFFFFF` |
@@ -67,9 +89,27 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 
 The rest timer's bar uses heatmap step 1.
 
-- **Text sizes used:** 34 page title, 20 section and card title, 17 row title and main button, 15 small button and link, 14 secondary, 12 column label. Large numbers: 40, 56. The drawings also use 24 in two places; merge or drop it when the styles are fixed.
-- **Corners:** 16 card, 12 input, 20 sheet top, full for buttons.
-- **Spacing:** 4, 8, 12, 16, 20. Page margin 20 (16 on Active workout). The drawings still use 6, 10 and 14 in places; settle this when the styles are built.
+- **Text sizes used:** 34 page title, 20 section and card title, 17 row title and main button, 15 small button and link, 14 secondary, 12 column label. Large numbers: 40, 56. The size 24 was dropped.
+
+### Spacing, corners and lines
+
+`check()` in `design/drawings/10_one_system.py` stops when a drawing leaves these values.
+
+| Use | Value |
+|---|---|
+| Page margin | 16 |
+| Inside a card; between different cards; page title to content | 16 |
+| Section title to its content | 12 |
+| Related items; cards of one list | 8 |
+| Label to value, icon to text | 4 |
+| Before a new section | 24 |
+| Heights of rows, fields and buttons | 44, 52, 56 (main button), 60, 68 |
+
+20 is allowed between two columns. Exceptions: the iPhone's safe areas, small optical shifts for icons and large numbers, the 3 point inset of the period switch, and heatmap squares (24 high).
+
+- **Corners:** sheet 32, card 24, field or block inside a card 12, small square 4, buttons half their height. An inner corner is the outer corner minus the space between them: 24 - 12 = 12. In Flutter use Apple's continuous corner (`figma_squircle` is already in the app).
+- **Lines:** 1 point in the Raised colour, from the start of the text to 16 before the card's edge, and only between rows of a list. Use space between other parts. Fixed bars have no line: content fades out over 24 points. Only the tick circles keep an outline.
+- **Measured in the iPhone Settings app (390 points wide):** margin 16, card corner about 26, line `#38383B` on `#1C1C1E`, from the text to 20 before the edge.
 
 ## Fix now or later
 
@@ -77,14 +117,14 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 
 ## Order
 
-1. Draw Stats and the exercise page; get the owner's comments on Active workout.
+1. Done: all main screens are drawn and agreed. The screens that are not started are in the status table.
 2. Release 1.2.0, then move to Xcode 27 (FT-27).
 3. In Flutter: shared styles and components first, then one screen at a time, in light and dark mode. Add a test that fails when a theme text colour has too little contrast. At the start of this work, the screens had 17 font sizes, 14 corner sizes, 24 gap sizes and 107 direct colours.
 
 ## How to change the drawings
 
-- Each script runs the one before it. Work in a copy, outside the repo: `mkdir project && python3 8_active_workout.py` writes all 44 screens and `canvas.json` into `project/`.
+- Each script runs the one before it. Work in a copy, outside the repo: `mkdir project && python3 18_rewards.py` writes all 124 screens and `canvas.json` into `project/`.
 - The scripts share variable names, and later ones replace earlier ones (`S` is no longer the icon attributes after script 3). For new screens, start a new script and use `i2()` from script 8 for icons.
 - The owner can edit the page by hand. Before an update, read the live files and the live `canvas.json`, and keep every difference. Then send only the new files and the index.
 - The data in the drawings is an example.
-- The layouts were checked by measurement and not on a phone.
+- Stats, the one system and the exercise page were checked in Chrome on a Mac. No drawing was checked on a phone.
