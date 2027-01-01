@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gym_app_winter/navigation/popup_observer.dart';
 import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
@@ -24,6 +25,7 @@ class AppRouter {
 
   static final GoRouter routeManager = GoRouter(
     navigatorKey: navigatorKey,
+    observers: [PopupObserver()],
     initialLocation: '/splash',
     routes: [
       GoRoute(

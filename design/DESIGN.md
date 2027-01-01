@@ -1,6 +1,6 @@
 # Design decisions: visual overhaul (FT-28, FT-29, FT-30)
 
-Last updated: 2027-01-01. Nothing here is built in the app yet.
+Last updated: 2027-01-01. Building in the app started on the branch `visual-overhaul`; the "State" column says what is built.
 
 - **Drawings:** https://claude.ai/artifact/RDLdzAfmsryPB9EALzF4Qh (private to the owner). The newest rows are at the bottom; older rows are rejected or earlier steps.
 - **Scripts that made them:** `design/drawings/`.
@@ -14,7 +14,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 
 | Screen | State | Drawings (file names start with) |
 |---|---|---|
-| Workout tab | Agreed: purple, text link. Redrawn with the one system | `N1`, new user `N2` (before: `H1-Link`, `H3-New-User`) |
+| Workout tab | **Built.** Agreed: purple, text link. Redrawn with the one system | `N1`, new user `N2` (before: `H1-Link`, `H3-New-User`) |
 | Active workout | Agreed | `N14` for the screen and its bottom bar; `N15` for the exercise list; `N13` for the target and start time sheets; `N6` options; `N7` no exercises yet (before: `W1` to `W5`, `N3` to `N5`, `N9` to `N12`) |
 | Save workout | Agreed | `N13-Save` |
 | New record, and workout summary (FT-31) | Agreed | `N16`, `N17` |
@@ -74,6 +74,13 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 38. **Export (`N28`):** the same choices as now: all workouts or one exercise, CSV or JSON. The button says what the file contains ("Export 231 workouts"). The list shows only exercises with sets. The page says that the app cannot read the file back in, and JSON is no longer called a backup, because there is no import.
 39. **Onboarding (`N29`):** name, body weight, weekly goal (new, 3 days selected), then a last page with the empty week and the goal. The name and the body weight can be skipped; the app requires the name now. No purple glow.
     - **Done in the app (2027-01-01):** the body weight field accepts a comma, here and in Profile. Before, 78,5 became 785. Keep `bodyweightInputFormatter` and `parseBodyweight()` in the new screens.
+
+## Chosen while building, not confirmed by the owner
+
+- **Heatmap steps:** 1 to 7 sets in a day, 8 to 15, 16 or more.
+- **History tile without a streak:** "2 days this week", or the number of workouts when this week is empty.
+- **Records this month:** an exercise counts once per workout, and not in its first workout (decision 24).
+- **Delete a routine:** no question first; "Undo" shows, as for exercises (decision 31).
 
 ## Proposed, not confirmed
 
@@ -160,7 +167,7 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 
 ## How the owner wants to work
 
-- Design only until the owner says otherwise: no change to the app code.
+- The owner said on 2027-01-01 to build the design, before the release of 1.2.0. `main` stays ready for that release.
 - Lose no function. Before a drawing, read the screen's code and list what it can do. Show only data the app has, and say when a drawing needs new data or a new setting.
 - Each screen: dark and light, an empty state for a new user, and working buttons where they help to judge the design. New drawings go in a new row at the bottom of the same page; keep the earlier rows.
 - Reply in Simplified Technical English, short and clear. Give an honest opinion and one recommendation. Say what was checked and what was not.

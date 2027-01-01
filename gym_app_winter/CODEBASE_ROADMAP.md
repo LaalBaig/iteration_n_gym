@@ -116,8 +116,8 @@ Reusable UI components. Organized by concern:
 **Layout / Shared**
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
-- `workout_button_top.dart`: `WorkoutButtonTop.start(context)` is the shared start-or-resume action (its widget is no longer on home).
-- `home_start_panel.dart`: Home top: slim Mon–Sun days-trained bar above the Start button.
+- `app_button.dart`, `app_card.dart`, `app_sheet.dart`: shared parts of the new design (buttons, cards, list cards, bottom sheets, Undo message).
+- `home_history_tile.dart`, `training_heatmap.dart`: Home top: 9 weeks of training, the weekly streak (`utils/streak_utils.dart`) and the records this month.
 - `bouncing_button.dart`: Button with a bounce animation.
 - `search_bar.dart`: Search input widget used in exercise browsing.
 - `empty_exercise_screen.dart`: Empty state UI when no exercises are found.
@@ -125,7 +125,7 @@ Reusable UI components. Organized by concern:
 
 ### 9. `theme/` & `palette/` & `constants/`
 Manages visual identity.
-- **`theme/app_theme.dart`**: Responsive typography using DM Sans via `google_fonts`. Defines `getResponsiveTextTheme()`.
+- **`theme/`**: `app_palette.dart` (colours, `context.palette`), `app_text.dart` (text styles, distances), `app_theme.dart` (the Material theme made from them). DM Sans is in `assets/fonts/`.
 - **`palette/color_scheme.dart`**: Defines standard hex codes and color palettes.
 - **`constants/muscles.dart`**: `allMuscles`, the one list of muscles (picker, catalog test, heatmap order).
 - **`constants/spacing.dart`**: Constants for padding and margins for consistent UI density.

@@ -41,7 +41,6 @@ dependencies:
   cupertino_icons: ^1.0.8
   go_router: ^17.0.1
   figma_squircle: ^0.6.3
-  google_fonts: ^6.1.0
   fl_chart: ^0.69.0
   intl: ^0.20.2
   shared_preferences: ^2.5.5
@@ -78,6 +77,23 @@ flutter:
   assets:
     - assets/exercises.json
     - assets/icon/
+    - assets/fonts/OFL.txt
+
+  # DM Sans, SIL Open Font License (assets/fonts/OFL.txt). Every weight the
+  # design uses is its own file; without one, Flutter fakes the bold.
+  fonts:
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/DMSans-400.ttf
+          weight: 400
+        - asset: assets/fonts/DMSans-500.ttf
+          weight: 500
+        - asset: assets/fonts/DMSans-600.ttf
+          weight: 600
+        - asset: assets/fonts/DMSans-700.ttf
+          weight: 700
+        - asset: assets/fonts/DMSans-800.ttf
+          weight: 800
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

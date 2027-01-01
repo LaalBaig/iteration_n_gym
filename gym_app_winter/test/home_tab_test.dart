@@ -1,17 +1,30 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/screens/workout_tab.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/widgets/home_start_panel.dart';
+import 'package:gym_app_winter/utils/streak_utils.dart';
+import 'package:gym_app_winter/widgets/training_heatmap.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late AppDatabase db;
+
+  // The test font's letters are far wider than real ones; fit is measured here.
+  setUpAll(() async {
+    final font = FontLoader('DM Sans');
+    for (final weight in [400, 500, 600, 700, 800]) {
+      font.addFont(File('assets/fonts/DMSans-$weight.ttf').readAsBytes().then(ByteData.sublistView));
+    }
+    await font.load();
+  });
 
   // See workout_detail_screen_test.dart for why DB work runs under runAsync.
   Future<void> seed({required bool withData}) async {
@@ -24,11 +37,18 @@ void main() {
     if (!withData) return;
     final now = DateTime.now();
     await db.addExercise(ExercisesCompanion.insert(id: 'bench', name: 'Bench Press', category: 'Chest', lastLog: ''));
-    // Today, plus a week ago (not this week).
-    for (final (id, at) in [('w1', now), ('w2', now.subtract(const Duration(days: 7)))]) {
+    // Three days in each of the last two full weeks, plus today. Every workout
+    // is heavier than the one before it.
+    final days = [
+      for (final week in [-2, -1])
+        for (final day in [0, 2, 4]) weekStart(now, week).add(Duration(days: day, hours: 12)),
+      now,
+    ];
+    for (final (i, at) in days.indexed) {
+      final id = 'w$i';
       await db.insertWorkout(WorkoutsCompanion.insert(id: id, startTime: at, endTime: Value(at.add(const Duration(hours: 1)))));
       await db.insertExerciseLog(ExerciseLogsCompanion.insert(
-        workoutId: id, exerciseId: const Value('bench'), exerciseName: 'Bench Press', setNumber: 1, weight: 100, reps: 5,
+        workoutId: id, exerciseId: const Value('bench'), exerciseName: 'Bench Press', setNumber: 1, weight: 100.0 + i, reps: 5,
       ));
     }
     await db.insertRoutine('Upper A', [
@@ -67,42 +87,76 @@ void main() {
     await tester.runAsync(() => db.close());
   }
 
-  for (final (dark, textScale) in [(false, 1.0), (true, 1.0), (false, 1.3)]) {
-    testWidgets('week bar, start button and routines fit (${dark ? 'dark' : 'light'}, text ×$textScale)', (tester) async {
+  for (final (dark, textScale) in [(false, 1.0), (true, 1.0), (false, 1.15)]) {
+    testWidgets('streak, routines and start button fit (${dark ? 'dark' : 'light'}, text ×$textScale)', (tester) async {
       await pumpHome(tester, theme: dark ? ThemeData.dark() : ThemeData.light(), textScale: textScale);
       expect(tester.takeException(), isNull);
-      expect(find.byType(HomeStartPanel), findsOneWidget);
-      expect(find.text('Workout'), findsOneWidget);
-      expect(find.text('1 day trained'), findsOneWidget); // last week's workout doesn't count
-      expect(find.text('Start workout'), findsOneWidget);
-      expect(find.textContaining('wk'), findsNothing); // no streak any more
-      if (textScale == 1) {
-        // The first routine is visible without scrolling, even on an SE. The
-        // real app adds ~20 px of status bar on top, and the floating nav bar
-        // covers ~96 px at the bottom.
-        final routine = tester.getRect(find.text('Upper A'));
-        expect(routine.bottom + 20, lessThan(568 - 96), reason: 'My Routines hidden behind the nav bar');
-      } else {
-        await tester.scrollUntilVisible(find.text('Upper A'), 200);
-      }
-      for (final label in ['Create', 'Explore']) {
-        expect(find.text(label), findsOneWidget);
-        if (textScale == 1) expect(tester.renderObject<RenderParagraph>(find.text(label)).didExceedMaxLines, isFalse, reason: label);
-      }
+      expect(find.byType(TrainingHeatmap), findsOneWidget);
+      expect(find.textContaining('2 week streak', findRichText: true), findsOneWidget);
+      expect(find.textContaining('this month'), findsOneWidget);
+      // The first routine is above the start button, also on an SE with the
+      // status bar (20) and the tab bar (60).
+      final start = tester.getRect(find.text('Start workout'));
+      expect(tester.getRect(find.text('Upper A')).bottom + 20 + 60, lessThan(start.top));
+      expect(find.text('1 exercise · Bench Press'), findsOneWidget);
       await teardown(tester);
     });
   }
 
-  testWidgets('a new user sees an empty week and a centred empty routines state', (tester) async {
+  testWidgets('a new user sees what the tile is for, and can add a ready-made routine', (tester) async {
     await pumpHome(tester, withData: false);
     expect(tester.takeException(), isNull);
-    expect(find.text('0 days trained'), findsOneWidget);
-    // Centred between the Create/Explore row and the top of the nav bar
-    // (72 + 16 + 8 px from the bottom with no safe-area inset).
-    final buttons = tester.getRect(find.text('Explore'));
-    final empty = tester.getRect(find.text('No routines yet. Create one above!'));
-    final navTop = 568.0 - 96;
-    expect(empty.center.dy, closeTo((buttons.bottom + navTop) / 2, 16));
+    expect(find.textContaining('Your training days show here.', findRichText: true), findsOneWidget);
+    expect(find.textContaining('streak', findRichText: true), findsNothing);
+    expect(find.textContaining('record'), findsNothing);
+    expect(find.text('Explore'), findsNothing);
+    expect(find.text('See all ready-made routines'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Add').first);
+      await Future.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pump();
+    expect(find.text('Full Body Beginner'), findsOneWidget);
+    expect(find.text('Explore'), findsOneWidget);
+    await teardown(tester);
+  });
+
+  testWidgets('a deleted routine comes back whole with Undo', (tester) async {
+    await pumpHome(tester);
+    final before = await tester.runAsync(() => db.select(db.routineExercises).get());
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Delete routine'));
+      await Future.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Upper A'), findsNothing);
+    expect(await tester.runAsync(() => db.select(db.routines).get()), isEmpty);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Undo'));
+      await Future.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Upper A'), findsOneWidget);
+    expect(await tester.runAsync(() => db.select(db.routineExercises).get()), before);
+    await teardown(tester);
+  });
+
+  testWidgets('during a minimized workout nothing else can be started', (tester) async {
+    await pumpHome(tester);
+    WorkoutManager().startWorkout();
+    WorkoutManager().minimize();
+    await tester.pump();
+    expect(find.text('Start workout'), findsNothing);
+    final started = WorkoutManager().startTime;
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pump();
+    expect(WorkoutManager().startTime, started);
+    expect(WorkoutManager().activeExercises, isEmpty);
+    await tester.runAsync(() => WorkoutManager().discardWorkout());
     await teardown(tester);
   });
 }

@@ -1010,6 +1010,14 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Puts back what [deleteRoutine] removed, unchanged and in its old place.
+  Future<void> restoreRoutine(RoutineWithExercises routine) async {
+    await transaction(() async {
+      await into(routines).insert(routine.routine);
+      await batch((b) => b.insertAll(routineExercises, routine.exercises));
+    });
+  }
+
   Future<void> deleteRoutine(String routineId) async {
     await transaction(() async {
       await (delete(routineExercises)..where((t) => t.routineId.equals(routineId))).go();

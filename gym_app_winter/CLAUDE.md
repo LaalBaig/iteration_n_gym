@@ -6,7 +6,7 @@ Flutter workout-tracking app (iPhone-only release target). Local-first: all data
 
 - **[PROJECT_STATE.md](PROJECT_STATE.md)** — what's built, in progress, known issues, backlog, DB schema reference. **Update it when work lands** (add a row to "Current Branch Work", bump "Last updated" + session number).
 - **[CODEBASE_ROADMAP.md](CODEBASE_ROADMAP.md)** — architecture: `lib/` layout, route table, workout lifecycle, data flow.
-- **`../design/DESIGN.md`** — decisions, colours, sizes and drawings for the visual overhaul (FT-28 to FT-30). Read it before any UI work; not built yet.
+- **`../design/DESIGN.md`** — decisions, colours, sizes and drawings for the visual overhaul (FT-28 to FT-30). Read it before any UI work; its status table says what is built.
 - `../design.md` (outside this folder, next to the Figma mockups) — a reference design system. Not what the app currently implements; don't apply it unless asked.
 
 The code is the source of truth. If a doc disagrees with the code, trust the code and fix the doc.
@@ -36,7 +36,8 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 
 ## Conventions
 
-- **Colours:** use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension (defined in `main.dart`). Every UI change must look right in **both light and dark mode** (dark is OLED black).
+- **New design (branch `visual-overhaul`):** colours from `context.palette` (`lib/theme/app_palette.dart`), text from `AppText`, distances from `AppSize` (`lib/theme/app_text.dart`), parts from `app_button.dart`, `app_card.dart`, `app_sheet.dart`. These sizes are fixed points, not `ResponsiveHelper`. DM Sans is bundled; don't add `google_fonts` back. To look at screens without a device: `tool/screenshots.dart`.
+- **Colours (screens not redesigned yet):** use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension (`lib/palette/color_scheme.dart`). Every UI change must look right in **both light and dark mode** (dark is OLED black).
 - **Sizing:** use `ResponsiveHelper` (`.w()`, `.h()`, `.sp()`) — design base is 390×844. It's safe to call without `init()` (returns identity), so widget tests can pump leaf widgets directly. But that means tests lay out at 390×844 even when the view is SE-sized; overflow tests must also set `ResponsiveHelper.screenWidth/Height` to 320×568 (see `stats_tab_test.dart`), since `h()` shrinks faster than `sp()` there.
 - **Volume:** always compute via `calcSetVolume()` in `lib/utils/volume_utils.dart` — bodyweight exercises add the user's bodyweight. Raw `reps * weight` is a known past bug. For saved workouts pass the workout's own `Workouts.bodyweightKg` (v14), never the current `Bodyweight.kg`; set that column when inserting a workout.
 - **PRs:** only `PrTracker` / `prLogIds` in `lib/utils/pr_utils.dart` decide what a record is: no earlier set had the same or more weight for the same or more reps (reps for bodyweight, time for timed). User decision, session 22; don't re-derive it in a widget.

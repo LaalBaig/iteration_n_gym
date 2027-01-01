@@ -75,4 +75,29 @@ void main() {
     ];
     expect(prLogIds(logs, LogSetCardVariant.timed), {1});
   });
+
+  test('recordsSince: once per exercise and workout, never in its first workout', () {
+    var id = 0;
+    LogWithWorkoutAndExercise set(String exercise, int day, double weight, int reps) => LogWithWorkoutAndExercise(
+          log: ExerciseLog(
+            id: id++, workoutId: 'd$day', exerciseId: exercise, exerciseName: exercise,
+            setNumber: id, weight: weight, reps: reps,
+          ),
+          workout: Workout(id: 'd$day', startTime: DateTime(2026, 11, day), isStandalone: false),
+          exercise: Exercise(
+            id: exercise, name: exercise, category: 'Chest', lastLog: '', isDeleted: false, isTracked: true,
+          ),
+        );
+    final logs = [
+      set('bench', 1, 60, 8), set('bench', 1, 65, 8), // first time: nothing to beat
+      set('bench', 3, 70, 8), set('bench', 3, 75, 8), // two better sets, one record
+      set('bench', 5, 70, 8), // not better
+      set('squat', 5, 100, 5), // first time
+      set('squat', 9, 100, 6),
+    ];
+    expect(recordsSince(logs, DateTime(2026, 11)), 2);
+    expect(recordsSince(logs, DateTime(2026, 11, 4)), 1);
+    expect(recordsSince(logs, DateTime(2026, 12)), 0);
+    expect(recordsSince(const [], DateTime(2026)), 0);
+  });
 }

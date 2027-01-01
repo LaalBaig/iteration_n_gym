@@ -68,3 +68,43 @@ Set<int> prLogIds(List<ExerciseLogWithWorkout> logs, LogSetCardVariant variant) 
         l.log.id,
   };
 }
+
+/// How many records were set from [from] on: each exercise counts once per
+/// workout, and never in the first workout that has it.
+int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) {
+  final byExercise = <String, List<LogWithWorkoutAndExercise>>{};
+  for (final l in logs) {
+    byExercise.putIfAbsent(l.log.exerciseId ?? l.log.exerciseName, () => []).add(l);
+  }
+  var count = 0;
+  for (final ofExercise in byExercise.values) {
+    final exercise = ofExercise.first.exercise;
+    final variant = exercise.id.isEmpty
+        ? variantFromLogs([for (final l in ofExercise) l.log])
+        : variantFor(
+            trackingType: exercise.trackingType,
+            exerciseType: exercise.exerciseType,
+            category: exercise.category,
+          );
+    final records = prLogIds(
+      [for (final l in ofExercise) ExerciseLogWithWorkout(log: l.log, workout: l.workout)],
+      variant,
+    );
+    // The first workout of each way of logging has nothing to beat.
+    final first = <LogSetCardVariant, Workout>{};
+    for (final l in ofExercise) {
+      final known = first[loggedVariant(l.log, variant)];
+      if (known == null || l.workout.startTime.isBefore(known.startTime)) {
+        first[loggedVariant(l.log, variant)] = l.workout;
+      }
+    }
+    count += {
+      for (final l in ofExercise)
+        if (records.contains(l.log.id) &&
+            !l.workout.startTime.isBefore(from) &&
+            l.workout.id != first[loggedVariant(l.log, variant)]!.id)
+          l.workout.id,
+    }.length;
+  }
+  return count;
+}

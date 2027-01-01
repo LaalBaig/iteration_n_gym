@@ -3,7 +3,7 @@ import 'package:gym_app_winter/screens/exercises_tab_landing.dart';
 import 'package:gym_app_winter/screens/stats_tab.dart';
 import 'package:gym_app_winter/screens/workout_tab.dart';
 import 'package:gym_app_winter/screens/profile_tab.dart';
-import 'package:gym_app_winter/palette/color_scheme.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
 
 class MainScreen extends StatefulWidget {
@@ -54,14 +54,27 @@ class _MainScreenState extends State<MainScreen> {
   Widget build(BuildContext context) {
     final bool isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     return Scaffold(
-      backgroundColor: context.colors.backgroundGrey,
+      backgroundColor: context.palette.page,
       extendBody: true,
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(
-          index: _selectedIndex,
-          sizing: StackFit.expand,
-          children: _tabs,
+        child: Stack(
+          children: [
+            IndexedStack(
+              index: _selectedIndex,
+              sizing: StackFit.expand,
+              children: _tabs,
+            ),
+            // The Workout tab has its own, behind the start button. The
+            // Exercises tab still has a fixed button there.
+            if (_selectedIndex > 1 && !isKeyboardOpen)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: CustomBottomNavigationBar.heightOf(context),
+                child: const BottomFade(),
+              ),
+          ],
         ),
       ),
       bottomNavigationBar: isKeyboardOpen
