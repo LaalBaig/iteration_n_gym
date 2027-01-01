@@ -407,6 +407,142 @@ class AppDatabase extends _$AppDatabase {
         updateKind: UpdateKind.update,
       );
 
+  /// Startup repair: ready-made routines used names that are not in the catalog
+  /// ("Bench Press (Barbell)"), so logging one made a second exercise. Moves
+  /// saved routines, exercises and their sets to the catalog's names
+  /// ([newNames]: old → new). All or nothing, and a second run finds nothing.
+  ///
+  /// An exercise only the old name has is renamed. If the user has both, the
+  /// sets move to the catalog one and the old row goes, except for a name in
+  /// [keepApart] when both have sets. Left alone: names the user gave a custom
+  /// exercise, and deleted exercises. Run it before [syncCatalogMuscles], which
+  /// gives a renamed exercise its muscles.
+  Future<void> moveToCatalogNames(
+    Map<String, String> newNames,
+    Map<String, ({String category, String? exerciseType, String? trackingType})> catalogByName, {
+    Set<String> keepApart = const {},
+  }) async {
+    await transaction(() async {
+      var moved = false;
+      for (final MapEntry(key: oldName, value: newName) in newNames.entries) {
+        final entry = catalogByName[newName];
+        if (entry == null) continue;
+        final rows = await (select(exercises)..where((t) => t.name.isIn([oldName, newName]))).get();
+        if (rows.any((r) => isCustomExerciseId(r.id))) continue;
+        bool isVisible(Exercise r) => !r.isDeleted && r.isTracked;
+        final current = rows.where((r) => r.name == newName).toList();
+        // Deleted under its real name: nothing may come back under that name.
+        if (current.isNotEmpty && !current.any(isVisible)) continue;
+
+        if (keepApart.contains(oldName)) {
+          final visible = rows.where(isVisible);
+          if (await _hasLogs(visible.where((r) => r.name == oldName)) &&
+              await _hasLogs(visible.where((r) => r.name == newName))) {
+            continue;
+          }
+        }
+
+        await _renameInRoutines(oldName, newName, entry);
+
+        var targetId = current.where(isVisible).firstOrNull?.id;
+        for (final old in rows.where((r) => r.name == oldName && isVisible(r))) {
+          moved = true;
+          if (targetId == null) {
+            targetId = old.id;
+            await (update(exercises)..where((t) => t.id.equals(old.id))).write(ExercisesCompanion(
+              name: Value(newName),
+              category: Value(entry.category),
+              exerciseType: Value(entry.exerciseType),
+              trackingType: Value(entry.trackingType),
+            ));
+            await (update(exerciseLogs)..where((t) => t.exerciseId.equals(old.id)))
+                .write(ExerciseLogsCompanion(exerciseName: Value(newName)));
+          } else {
+            await _mergeLogs(from: old.id, into: targetId, name: newName);
+            await (delete(exerciseMuscleGroups)..where((t) => t.exerciseId.equals(old.id))).go();
+            await (delete(exercises)..where((t) => t.id.equals(old.id))).go();
+          }
+        }
+      }
+      if (moved) await refreshLastLogs();
+    });
+  }
+
+  Future<bool> _hasLogs(Iterable<Exercise> rows) async =>
+      (await (select(exerciseLogs)
+                ..where((t) => t.exerciseId.isIn([for (final r in rows) r.id]))
+                ..limit(1))
+              .get())
+          .isNotEmpty;
+
+  /// Renames an exercise in every routine. A routine can hold an exercise only
+  /// once, so one that already has [newName] gets the planned sets added to it.
+  Future<void> _renameInRoutines(
+    String oldName,
+    String newName,
+    ({String category, String? exerciseType, String? trackingType}) entry,
+  ) async {
+    for (final row in await (select(routineExercises)..where((t) => t.exerciseName.equals(oldName))).get()) {
+      final same = await (select(routineExercises)
+            ..where((t) => t.routineId.equals(row.routineId) & t.exerciseName.equals(newName))
+            ..limit(1))
+          .getSingleOrNull();
+      if (same == null) {
+        await (update(routineExercises)..where((t) => t.id.equals(row.id))).write(RoutineExercisesCompanion(
+          exerciseName: Value(newName),
+          category: Value(entry.category),
+          exerciseType: Value(entry.exerciseType),
+          trackingType: Value(entry.trackingType),
+        ));
+      } else {
+        await (update(routineExercises)..where((t) => t.id.equals(same.id))).write(RoutineExercisesCompanion(
+          sets: Value(jsonEncode([..._plannedSets(same.sets), ..._plannedSets(row.sets)])),
+        ));
+        await (delete(routineExercises)..where((t) => t.id.equals(row.id))).go();
+      }
+    }
+  }
+
+  static List<dynamic> _plannedSets(String? sets) {
+    try {
+      return jsonDecode(sets ?? '[]') as List;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Gives the sets of exercise [from] to [into]. In a workout that has both,
+  /// the sets are numbered again (the note is found through set 1) and set 1
+  /// gets both notes. Call inside a transaction.
+  Future<void> _mergeLogs({required String from, required String into, required String name}) async {
+    final workoutsOf = selectOnly(exerciseLogs, distinct: true)
+      ..addColumns([exerciseLogs.workoutId])
+      ..where(exerciseLogs.exerciseId.equals(into));
+    final shared = {for (final row in await workoutsOf.get()) row.read(exerciseLogs.workoutId)!};
+    final movedLogs = await (select(exerciseLogs)..where((t) => t.exerciseId.equals(from))).get();
+    shared.retainAll({for (final log in movedLogs) log.workoutId});
+
+    await (update(exerciseLogs)..where((t) => t.exerciseId.equals(from)))
+        .write(ExerciseLogsCompanion(exerciseId: Value(into), exerciseName: Value(name)));
+
+    for (final workoutId in shared) {
+      final logs = await (select(exerciseLogs)
+            ..where((t) => t.workoutId.equals(workoutId) & t.exerciseId.equals(into))
+            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
+      final notes = {
+        for (final log in logs)
+          if ((log.notes ?? '').trim().isNotEmpty) log.notes!.trim(),
+      };
+      for (final (i, log) in logs.indexed) {
+        await (update(exerciseLogs)..where((t) => t.id.equals(log.id))).write(ExerciseLogsCompanion(
+          setNumber: Value(i + 1),
+          notes: Value(i == 0 && notes.isNotEmpty ? notes.join('\n') : null),
+        ));
+      }
+    }
+  }
+
   /// Startup repair: gives exercises that came from the catalog the catalog's
   /// current muscles. Older rows have none, or only their category from the v3
   /// migration, so their sets counted for the wrong muscle. Custom exercises

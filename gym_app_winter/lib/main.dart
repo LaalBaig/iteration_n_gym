@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:gym_app_winter/constants/ready_made_routines.dart';
 import 'package:gym_app_winter/navigation/app_router.dart';
 import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
 import 'package:gym_app_winter/palette/color_scheme.dart';
@@ -66,11 +67,29 @@ Future<void> _repairExerciseData() async {
       ),
   };
   final db = DatabaseService().db;
+  try {
+    await db.moveToCatalogNames(oldReadyMadeNames, {
+      for (final entry in jsonList)
+        entry['name'] as String: (
+          category: entry['category'] as String,
+          exerciseType: entry['exerciseType'] as String?,
+          trackingType: entry['trackingType'] as String?,
+        ),
+    }, keepApart: oldNamesKeptApart);
+  } catch (e) {
+    // Nothing was changed; the other repairs don't depend on it.
+    debugPrint('Moving to catalog names failed: $e');
+  }
   await db.backfillExerciseMetadata(catalogByName);
   await db.repairTimedLogs();
-  await db.syncCatalogMuscles({
+  final muscles = {
     for (final entry in jsonList)
       entry['name'] as String: List<String>.from(entry['muscles'] ?? const []),
+  };
+  await db.syncCatalogMuscles({
+    ...muscles,
+    // A second exercise that stays still trains the same muscles.
+    for (final name in oldNamesKeptApart) name: muscles[oldReadyMadeNames[name]] ?? const [],
   });
 }
 

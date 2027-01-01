@@ -51,6 +51,14 @@ void main() {
     }
   });
 
+  test('each old routine name leads to one catalog exercise, and is not one itself', () {
+    final names = {for (final e in catalog) e['name'] as String};
+    expect(oldReadyMadeNames, hasLength(15));
+    expect(names, containsAll(oldReadyMadeNames.values));
+    expect(names.intersection(oldReadyMadeNames.keys.toSet()), isEmpty);
+    expect(oldReadyMadeNames.values.toSet(), hasLength(oldReadyMadeNames.length));
+  });
+
   test('cardio is always timed', () {
     for (final e in catalog.where((e) => e['category'] == 'Cardio')) {
       final variant = variantFor(

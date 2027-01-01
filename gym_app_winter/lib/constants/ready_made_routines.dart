@@ -74,6 +74,31 @@ final List<Map<String, dynamic>> readyMadeRoutines = [
   },
 ];
 
+/// Names the routines above had before 1.2.0, and the catalog exercise each one
+/// means. `AppDatabase.moveToCatalogNames` uses it to repair what users saved.
+const oldReadyMadeNames = {
+  'Bench Press (Barbell)': 'Bench Press',
+  'Bent Over Row (Barbell)': 'Barbell Row',
+  'Bicep Curl (Dumbbell)': 'Bicep Curls',
+  'Deadlift (Barbell)': 'Deadlift',
+  'Hammer Curl (Dumbbell)': 'Hammer Curls',
+  'Incline Bench Press (Dumbbell)': 'Incline Dumbbell Press',
+  'Lat Pulldown (Cable)': 'Lat Pulldown',
+  'Lateral Raise (Dumbbell)': 'Lateral Raise',
+  'Leg Curl (Machine)': 'Leg Curl',
+  'Leg Extension (Machine)': 'Leg Extension',
+  'Overhead Press (Dumbbell)': 'Dumbbell Shoulder Press',
+  'Romanian Deadlift (Dumbbell)': 'Romanian Deadlift',
+  'Squat (Barbell)': 'Squat',
+  'Triceps Extension (Cable)': 'Tricep Extensions',
+  'Walking Lunge': 'Walking Lunges',
+};
+
+/// Old names whose sets must not be mixed with the catalog exercise's: the
+/// weight of one dumbbell does not compare with a barbell. They stay a second
+/// exercise when the user has sets of both (user decision, 2027-01-01).
+const oldNamesKeptApart = {'Romanian Deadlift (Dumbbell)'};
+
 Map<String, dynamic> _exercise(String name, String category, {required int sets, required int reps}) => {
   'name': name,
   'category': category,
