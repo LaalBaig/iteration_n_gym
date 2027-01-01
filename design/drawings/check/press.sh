@@ -1,0 +1,6 @@
+for f in "$@"; do python3 - $f <<'E'
+import sys
+x=open(f'project/{sys.argv[1]}.dc.html').read()
+open(f'project/click_{sys.argv[1]}.html','w').write(x.replace('</body>','''<script>addEventListener('load',()=>setTimeout(()=>{let n=0,e=[];window.onerror=m=>e.push(m);const S=()=>[...document.querySelectorAll('x-dc span,x-dc button')].filter(q=>getComputedStyle(q).display!=='inline'&&q.clientWidth&&q.scrollWidth>q.clientWidth+5).map(q=>q.textContent.slice(0,40));for(let r=0;r<2;r++){const L=document.querySelectorAll('x-dc button').length;for(let i=0;i<L;i++){const b=document.querySelectorAll('x-dc button')[i];if(!b||(r===0&&/^Close/.test(b.ariaLabel||'')))continue;b.click();n++;if(/undefined|NaN/.test(document.querySelector('x-dc').innerHTML))e.push('bad '+i+(b.ariaLabel||b.textContent));for(const o of S())if(!e.includes('OVER '+o))e.push('OVER '+o);}}document.body.setAttribute('data-c',n+' pressed, errors: '+e.slice(0,8).join('|')+' miss:'+[...(window.__miss||[])])},1500))</script></body>'''))
+E
+echo "$f $("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --user-data-dir=$PWD/prof_p17_$f --virtual-time-budget=5000 --window-size=500,844 --dump-dom "file://$PWD/project/click_$f.html" 2>/dev/null | grep -o 'data-c="[^"]*"')"; done; rm project/click_$f.html
