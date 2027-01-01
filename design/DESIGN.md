@@ -20,6 +20,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | New record, and workout summary (FT-31) | Agreed | `N16`, `N17` |
 | Stats tab (FT-29) | Agreed | `N8` (before: `X1` to `X6`) |
 | Exercise page (FT-30) | Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
+| History, and one past workout (view, edit, delete) | Agreed | `N18`, `N19` |
 | All other screens | Not started | |
 
 ## Decided by the owner
@@ -51,6 +52,8 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 24. **New record (`N16`, FT-31):** when the ticked set beats all earlier workouts, the tick turns gold with a star, the numbers turn gold, and one line above the bar says what was beaten. A stronger vibration. About 4 seconds, then the small star stays. Once per exercise in a workout; never the first time an exercise is logged. No confetti. With "reduce motion" on, there is no animation.
 25. **Workout summary (`N17`):** the title is the best true thing: new records, else weekly goal reached, else "Workout done" ("First workout done" for a new user). Then: records, this week with the streak, "Better than last time" (only when something is better), and the workout with "View or edit". Never negative: no "streak lost"; when the goal cannot be reached this week, show only the days. Record text: "Your heaviest yet" or, for more reps at a lower weight, "Your most reps at 70 kg".
 26. **Exercise page:** the order is your best, last time, progress, earlier sessions, notes. "Log sets" is the main button and opens a sheet, in place of the card at the top. "Best" is the heaviest set (then the most reps), the most reps, or the longest time. The chart uses dates, and its first measure is the heaviest set, not volume. "Past week" is removed: one exercise has one or two sessions in a week. After one session there is no chart.
+27. **History (`N18`):** one card for each month, newest first, with the number of workouts. A row has the date, the first exercises, time, duration, sets, the description, and a gold star with the number of records. Edit and Delete are not on each row any more; they are in the workout. The period chips (All, 7 days, 30 days, This year) go away: the list is already in date order. In their place a calendar finds a day; it opens on the month of the latest workout. If a day has two workouts, the calendar lists both. A search shows the sets of the exercise that matches.
+28. **Past workout (`N19`):** the same parts as the summary and the exercise page. New: volume, records on the sets, and a tap on an exercise opens its page. The number of exercises is not shown. Edit uses the set rows of Active workout without ticks, a minus on each row, and "Save changes" at the bottom. Delete asks first, then offers Undo.
 
 ## Proposed, not confirmed
 
@@ -123,7 +126,7 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 
 ## How to change the drawings
 
-- Each script runs the one before it. Work in a copy, outside the repo: `mkdir project && python3 18_rewards.py` writes all 124 screens and `canvas.json` into `project/`.
+- Each script runs the one before it. Work in a copy, outside the repo: `mkdir project && python3 19_history.py` writes all 133 screens and `canvas.json` into `project/`.
 - The scripts share variable names, and later ones replace earlier ones (`S` is no longer the icon attributes after script 3). For new screens, start a new script and use `i2()` from script 8 for icons.
 - The owner can edit the page by hand. Before an update, read the live files and the live `canvas.json`, and keep every difference. Then send only the new files and the index.
 - The data in the drawings is an example.
