@@ -1,6 +1,6 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gym_app_winter/constants/ready_made_routines.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 
@@ -11,75 +11,6 @@ class ExploreRoutinesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-
-    final List<Map<String, dynamic>> exploreRoutines = [
-      {
-        'title': 'Full Body Beginner',
-        'description': 'A great starting point for beginners to build foundational strength.',
-        'exercises': [
-          {'name': 'Squat', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Bench Press (Barbell)', 'category': 'Chest', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Bent Over Row (Barbell)', 'category': 'Back', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Overhead Press (Dumbbell)', 'category': 'Shoulders', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-        ]
-      },
-      {
-        'title': 'Push Day (PPL)',
-        'description': 'Focuses on chest, shoulders, and triceps.',
-        'exercises': [
-          {'name': 'Bench Press (Barbell)', 'category': 'Chest', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}])},
-          {'name': 'Incline Bench Press (Dumbbell)', 'category': 'Chest', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Overhead Press (Dumbbell)', 'category': 'Shoulders', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Lateral Raise (Dumbbell)', 'category': 'Shoulders', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}])},
-          {'name': 'Triceps Extension (Cable)', 'category': 'Arms', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-        ]
-      },
-      {
-        'title': 'Pull Day (PPL)',
-        'description': 'Focuses on back and biceps.',
-        'exercises': [
-          {'name': 'Deadlift (Barbell)', 'category': 'Back', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 5, 'isCompleted': 0}, {'weight': 0, 'reps': 5, 'isCompleted': 0}, {'weight': 0, 'reps': 5, 'isCompleted': 0}])},
-          {'name': 'Lat Pulldown (Cable)', 'category': 'Back', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Seated Cable Row', 'category': 'Back', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Bicep Curl (Dumbbell)', 'category': 'Arms', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-          {'name': 'Hammer Curl (Dumbbell)', 'category': 'Arms', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-        ]
-      },
-      {
-        'title': 'Leg Day (PPL)',
-        'description': 'Focuses on quads, hamstrings, and calves.',
-        'exercises': [
-          {'name': 'Squat (Barbell)', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}])},
-          {'name': 'Leg Press', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Romanian Deadlift (Dumbbell)', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Leg Extension (Machine)', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-          {'name': 'Calf Raise', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}])},
-        ]
-      },
-      {
-        'title': 'Upper Body Focus',
-        'description': 'Comprehensive upper body workout hitting all major muscle groups.',
-        'exercises': [
-          {'name': 'Bench Press (Barbell)', 'category': 'Chest', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}])},
-          {'name': 'Bent Over Row (Barbell)', 'category': 'Back', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}])},
-          {'name': 'Overhead Press (Dumbbell)', 'category': 'Shoulders', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Lat Pulldown (Cable)', 'category': 'Back', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Bicep Curl (Dumbbell)', 'category': 'Arms', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-          {'name': 'Triceps Extension (Cable)', 'category': 'Arms', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-        ]
-      },
-      {
-        'title': 'Lower Body Focus',
-        'description': 'Comprehensive lower body workout for leg strength and development.',
-        'exercises': [
-          {'name': 'Squat (Barbell)', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}, {'weight': 0, 'reps': 8, 'isCompleted': 0}])},
-          {'name': 'Romanian Deadlift (Dumbbell)', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}, {'weight': 0, 'reps': 10, 'isCompleted': 0}])},
-          {'name': 'Walking Lunge', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-          {'name': 'Leg Curl (Machine)', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}, {'weight': 0, 'reps': 12, 'isCompleted': 0}])},
-          {'name': 'Calf Raise', 'category': 'Legs', 'exerciseType': 'Weight', 'trackingType': 'Weight & Reps', 'sets': jsonEncode([{'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}, {'weight': 0, 'reps': 15, 'isCompleted': 0}])},
-        ]
-      },
-    ];
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -102,9 +33,9 @@ class ExploreRoutinesScreen extends StatelessWidget {
       ),
       body: ListView.builder(
         padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24), vertical: ResponsiveHelper.h(16)),
-        itemCount: exploreRoutines.length,
+        itemCount: readyMadeRoutines.length,
         itemBuilder: (context, index) {
-          return _RoutineCard(routine: exploreRoutines[index]);
+          return _RoutineCard(routine: readyMadeRoutines[index]);
         },
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app_winter/constants/muscles.dart';
+import 'package:gym_app_winter/constants/ready_made_routines.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
@@ -33,6 +34,21 @@ void main() {
     final used = {for (final e in catalog) ...List<String>.from(e['muscles'])};
     expect(used.difference(allMuscles.toSet()), isEmpty);
     expect(allMuscles.toSet(), hasLength(allMuscles.length));
+  });
+
+  test('ready-made routines use exercises from the catalog', () {
+    final byName = {for (final e in catalog) e['name']: e};
+    for (final routine in readyMadeRoutines) {
+      for (final exercise in routine['exercises'] as List<Map<String, dynamic>>) {
+        final name = '${routine['title']}: ${exercise['name']}';
+        final entry = byName[exercise['name']];
+        expect(entry, isNotNull, reason: '$name is not in the catalog');
+        for (final key in ['category', 'exerciseType', 'trackingType']) {
+          expect(exercise[key], entry[key], reason: '$name, $key');
+        }
+        expect(jsonDecode(exercise['sets'] as String), isNotEmpty, reason: name);
+      }
+    }
   });
 
   test('cardio is always timed', () {
