@@ -23,7 +23,8 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | History, and one past workout (view, edit, delete) | Agreed | `N18`, `N19` |
 | Routine (new, edit), and add exercises | Agreed | `N20`, `N21` |
 | Exercises tab, and your own exercise (new, edit) | Agreed | `N22`, `N23` |
-| Explore routines, Recently Deleted, Profile, export, onboarding | Not started | |
+| Recently deleted, and Profile | Agreed | `N25`, `N26` |
+| Explore routines, export, onboarding | Not started | |
 
 ## Decided by the owner
 
@@ -61,12 +62,17 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 31. **Exercises tab (`N22`):** the order is by last use: Last 7 days, Last 4 weeks, Earlier, Not done yet. A row has the name, the muscles and the last date; "Yours" marks the user's own exercises. New: a filter by muscle group, and search in muscle names too. "+ Add" is small, at the top right, because logged exercises come into the list automatically; the large button shows only when the list is empty. Delete is a swipe with Undo. Recently deleted is a quiet button with a number, and shows only when it has something.
 32. **Your own exercise (`N23`):** "How you log it" is one choice (weight and reps, reps only, time) in place of "Exercise Type", "Advanced Options" and "Time-based?". The main muscle and the other muscles are chosen separately, and a body picture shows them. Name problems show below the name, with "Bring it back" for a deleted exercise. New: "Delete exercise" on the edit page (to Recently deleted, with Undo), and a question before changes are lost. During a workout with the exercise, the way to log it cannot change.
 33. **Body picture (`N24`):** the figure by Ryan Graves, in our colours, on Stats, the exercise page and the custom exercise. It replaces our own figure; the earlier rows `X1` to `X6` keep the old one. The shapes are in `design/drawings/body_graves.json`, one for each of our 22 muscles on the body, so the app needs no package. Some borders are our own and approximate: the middle and lower chest, Rhomboids, Rotator Cuff and Brachialis.
-    - **Licence:** CC BY 4.0. The app must show "Body picture by Ryan Graves, CC BY 4.0, modified", with links to the source and the licence (proposed place: Profile).
+    - **Licence:** CC BY 4.0. The app must show "Body picture by Ryan Graves, CC BY 4.0, modified", with links to the source and the licence (in Profile, decision 35).
     - **Before the release:** open the [original page](https://www.figma.com/community/file/1320468164820924031) and confirm the licence. Two packages (`muscle_mapper`, `flutter_body_atlas`) state it, but Figma blocks automatic access, so nobody has checked the page itself.
+34. **Recently deleted (`N25`):** each row has the name, the muscles, the last date, "Bring back" and a quiet delete button. New: Undo after "Bring back". The order is by last use, because the app does not save when an exercise was deleted. "Delete for good" asks first. Its text follows the app's rule: past workouts show an exercise of the app as "Hack Squat (Deleted)", but keep the name of the user's own exercise.
+35. **Profile (`N26`):** one quiet page that fits without scrolling; no purple card. The name, totals, weekly goal, body weight, appearance, export and "Clear all history". Clear is visible, not hidden in a "Danger zone"; the question shows how many workouts and sets are lost and offers "Export first". Export and Clear do not show when there is no history. The name can be empty.
+    - **New settings:** the weekly goal (1 to 7 days), and "Auto" for the appearance (the app cannot go back to the iPhone's setting now).
+    - **New rows:** "Credits and licences" (the credit of decision 33, and the software licences), the version, and "Privacy policy". Apple asks for that link inside the app; the owner must give the address.
+36. **A change of the weekly goal (FT-32):** the new goal starts in the current week. Earlier weeks keep the goal they had, so a higher goal cannot break a streak that exists. The app must save each goal with its start date.
 
 ## Proposed, not confirmed
 
-- **New work for the streak (FT-32):** the app has no streak calculation and no weekly goal setting. Workouts already have the dates, so no new data is needed except the goal.
+- **New work for the streak (FT-32):** the app has no streak calculation and no weekly goal setting. Workouts already have the dates, so no new data is needed except the goals with their start dates (decision 36).
 - **Cards, not full width:** cards keep the 16 page margin on all screens. Full width gives 32 points more, and the set row does not need them.
 - **Weekly streak:** a week counts when the weekly goal of training days is met (default 3, decided; the user can change it). Rest days do not break it, and the current week cannot break it until it ends. The app has no streak code now (`weekStreak` was removed) and no weekly goal setting.
 - **Hide zeros:** no "0 records" line; no streak line before the first full week.
@@ -136,12 +142,12 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 ## How to change the drawings
 
 - Each script runs the one before it. Work in a copy, outside the repo. In an empty folder, with `R` as the path of the repo:
-  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/design/drawings/body_graves.json $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 22_body.py`
-  This writes 174 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules. The index has 178 screens: `N24-Body-C` and `N24-Body-D` are only on the page, because their sources are not in the repo.
+  `cp $R/design/drawings/*.py $R/design/drawings/check/* $R/design/drawings/body_graves.json $R/gym_app_winter/assets/exercises.json . && mkdir project && cp support.js project/ && python3 23_profile.py`
+  This writes 190 screens and `canvas.json` into `project/`. The script stops if a screen breaks the spacing rules. The index has 194 screens: `N24-Body-C` and `N24-Body-D` are only on the page, because their sources are not in the repo.
 - `support.js` shows a drawing in Chrome without the live page. It is for local tests only: never send it to the page.
 - `python3 shots.py 844 N20-Routine-New-Dark N21-Add-Dark` makes `s.png`, a picture of the named screens (844 is the height; up to 6 at once works well).
 - `bash press.sh N20-Routine-New-Dark` presses the controls in order and reports errors, cut text and missing values. It can leave a page early (a Back button), so a low count means that not all controls were tested. Test the main path with separate steps too.
-- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 35670 and is 900 high; start the next one at about y 36930, with its title 260 higher.
+- To update the page, use the claude-artifacts tools: `list_files` for the live version, then `publish_files` in `patch` mode with the new files (`project/<name>.dc.html`) and `project/canvas.json`. The last row starts at y 36930 and is 844 high; start the next one at about y 38130, with its title 260 higher.
 - The scripts share variable names, and later ones replace earlier ones (`S` is no longer the icon attributes after script 3). For new screens, start a new script and use `i2()` from script 8 for icons.
 - The owner can edit the page by hand. Before an update, read the live files and the live `canvas.json`, and keep every difference. Then send only the new files and the index.
 - The data in the drawings is an example.
