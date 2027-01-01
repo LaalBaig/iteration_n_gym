@@ -37,6 +37,13 @@ void main() async {
 
   _repairExerciseData().catchError((e) {
     debugPrint('Exercise data repair failed: $e');
+  }).then((_) {
+    // Repairs "last logged" dates left stale by workouts deleted before this
+    // was kept in sync. Only after the repair above, which can merge two
+    // exercises: run together, this wrote back the dates from before the merge.
+    return DatabaseService().db.refreshLastLogs();
+  }).catchError((e) {
+    debugPrint('Refreshing last-logged dates failed: $e');
   });
 
   // Workouts from before v14 have no bodyweight of their own yet.
@@ -46,12 +53,6 @@ void main() async {
       debugPrint('Filling in past bodyweight failed: $e');
     });
   }
-
-  // Repairs "last logged" dates left stale by workouts deleted before this
-  // was kept in sync.
-  DatabaseService().db.refreshLastLogs().catchError((e) {
-    debugPrint('Refreshing last-logged dates failed: $e');
-  });
 }
 
 /// Fixes rows written by older versions. Every step is safe to run on each
