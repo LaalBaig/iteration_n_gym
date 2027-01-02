@@ -869,9 +869,15 @@ class AppDatabase extends _$AppDatabase {
   Future<int> insertExerciseLog(ExerciseLogsCompanion entry) => into(exerciseLogs).insert(entry);
   Future<List<ExerciseLog>> getLogsForWorkout(String workoutId) =>
       (select(exerciseLogs)..where((t) => t.workoutId.equals(workoutId))).get();
+  /// Newest workout first, each with its sets in order.
   Future<List<ExerciseLog>> getLogsForExercise(String name) async {
     final id = await resolveExerciseId(name);
-    return (select(exerciseLogs)..where((_) => _logsFor(id, name))).get();
+    final query = select(exerciseLogs).join([
+      leftOuterJoin(workouts, workouts.id.equalsExp(exerciseLogs.workoutId)),
+    ])
+      ..where(_logsFor(id, name))
+      ..orderBy([OrderingTerm.desc(workouts.startTime), OrderingTerm.asc(exerciseLogs.setNumber)]);
+    return query.map((row) => row.readTable(exerciseLogs)).get();
   }
 
   /// The most recent non-empty note left on [name] (by workout start time),

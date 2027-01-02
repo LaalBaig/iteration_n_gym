@@ -31,11 +31,17 @@ class BottomActionBar extends StatelessWidget {
 
 /// A page under a [BottomActionBar]. While the user types the bar makes room.
 class ActionPage extends StatelessWidget {
-  const ActionPage({super.key, required this.button, required this.children, this.onBack});
+  const ActionPage({super.key, required this.button, required this.children, this.onBack, this.trailing, this.extraBottom = 0});
 
   final Widget button;
   final List<Widget> children;
   final VoidCallback? onBack;
+
+  /// At the right, in line with "Back".
+  final Widget? trailing;
+
+  /// More room under the page, for what floats above the bar.
+  final double extraBottom;
 
   @override
   Widget build(BuildContext context) {
@@ -52,17 +58,12 @@ class ActionPage extends StatelessWidget {
               if (onBack != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 4),
-                  child: Semantics(
-                    button: true,
-                    label: 'Back',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onBack,
-                      child: const SizedBox.square(
-                        dimension: AppSize.touch,
-                        child: Icon(Icons.arrow_back_ios_new_rounded, size: 22),
-                      ),
-                    ),
+                  child: Row(
+                    children: [
+                      AppBackButton(onTap: onBack!),
+                      const Spacer(),
+                      if (trailing != null) Padding(padding: const EdgeInsets.only(right: 4), child: trailing),
+                    ],
                   ),
                 ),
               Expanded(
@@ -74,7 +75,7 @@ class ActionPage extends StatelessWidget {
                           AppSize.margin,
                           0,
                           AppSize.margin,
-                          typing ? AppSize.margin : BottomActionBar.heightOf(context) + 24,
+                          typing ? AppSize.margin : BottomActionBar.heightOf(context) + 24 + extraBottom,
                         ),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                       ),
@@ -89,4 +90,24 @@ class ActionPage extends StatelessWidget {
       ),
     );
   }
+}
+
+class AppBackButton extends StatelessWidget {
+  const AppBackButton({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: 'Back',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: const SizedBox.square(
+            dimension: AppSize.touch,
+            child: Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+          ),
+        ),
+      );
 }

@@ -4,6 +4,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/pr_utils.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
@@ -121,15 +122,13 @@ class _StatsTabState extends State<StatsTab> {
     final next = StatsPeriod.values
         .skip(_period.index + 1)
         .firstWhere((p) => logsInPeriod(all, p, now).isNotEmpty, orElse: () => StatsPeriod.all);
-    // The year only where the same day could also be meant in this one.
-    final day = DateFormat(now.difference(last).inDays < 300 ? 'EEE, MMM d' : 'EEE, MMM d, y').format(last);
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('No workouts in the last ${_period.label}', style: AppText.section),
           const SizedBox(height: 4),
-          Text('Your last one was on $day.', style: AppText.secondary.copyWith(color: context.palette.secondary)),
+          Text('Your last one was on ${formatDay(last, now)}.', style: AppText.secondary.copyWith(color: context.palette.secondary)),
           const SizedBox(height: AppSize.margin),
           AppButton(
             label: 'Show ${next == StatsPeriod.all ? 'all time' : next.label}',

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/palette/color_scheme.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 
@@ -40,18 +39,6 @@ class AppTheme {
       splashColor: Colors.transparent,
       extensions: [
         p,
-        RestTimerTheme(
-          buttonActiveBg: const Color(0xFF3C3489),
-          buttonInactiveBg: p.purple,
-          buttonActiveTextColor: Colors.white,
-          buttonInactiveTextColor: p.onPurple,
-          popupBg: p.card,
-          popupTextColor: p.text,
-          trackColor: isDark ? p.raised : purpleTint,
-          arcColor: p.purple,
-          adjustBtnBg: isDark ? p.raised : purpleTint,
-          adjustBtnTextColor: isDark ? p.purple : onPurpleTint,
-        ),
       ],
     );
   }

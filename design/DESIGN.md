@@ -19,7 +19,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Save workout | **Built.** Agreed | `N13-Save` |
 | New record, and workout summary (FT-31) | **Built.** Agreed | `N16`, `N17` |
 | Stats tab (FT-29) | **Built.** Agreed | `N8` (before: `X1` to `X6`) |
-| Exercise page (FT-30) | Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
+| Exercise page (FT-30) | **Built.** Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | History, and one past workout (view, edit, delete) | Agreed | `N18`, `N19` |
 | Routine (new, edit), and add exercises | Agreed | `N20`, `N21` |
 | Exercises tab, and your own exercise (new, edit) | Agreed | `N22`, `N23` |
@@ -89,6 +89,11 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Stats, body colours:** three steps, by thirds of the most trained muscle. An exercise that names only a region (Legs, Arms, Back, Shoulders) colours all of that region.
 - **Stats, "Record":** not shown for all time, and not for an exercise's first workout.
 - **Stats, only timed sets in the period:** no bars, because there is no volume to show.
+- **Exercise page, records:** no star on the sets of the first session, as elsewhere (drawing `E6` shows one).
+- **Exercise page, chart:** a short history starts at its first day, not at an empty year. Without an earlier period, it compares with the first day.
+- **"Log sets":** it starts with the sets of last time. For timed sets, last time's time is the target, and the row has "play". Saving asks no question first; "Undo" shows. What was entered stays when the sheet is closed.
+- **Rest on the exercise page:** the round button starts a rest, then shows the time left; a tap opens less, more and "Skip".
+- **All sessions, and all notes:** not drawn. They use the rows of the exercise page.
 
 ## Proposed, not confirmed
 

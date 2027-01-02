@@ -112,3 +112,34 @@ class AppIconButton extends StatelessWidget {
         ),
       );
 }
+
+/// A purple text link, 44 points high: "See all 12 sessions".
+class AppTextLink extends StatelessWidget {
+  const AppTextLink({super.key, required this.label, required this.onTap, this.icon, this.semanticLabel});
+
+  final String label;
+  final VoidCallback onTap;
+
+  /// After the text.
+  final IconData? icon;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.palette.purple;
+    return BouncingButton(
+      onTap: onTap,
+      semanticLabel: semanticLabel,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSize.touch),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: Text(label, style: AppText.link.copyWith(color: color))),
+            if (icon != null) ...[const SizedBox(width: 4), Icon(icon, size: 20, color: color)],
+          ],
+        ),
+      ),
+    );
+  }
+}

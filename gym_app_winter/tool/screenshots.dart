@@ -17,8 +17,10 @@ import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
 import 'package:gym_app_winter/navigation/popup_observer.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
+import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
+import 'package:gym_app_winter/screens/see_all_history_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
@@ -145,8 +147,6 @@ void main() {
     testWidgets('statistics new ${b.name}', (t) => stats(t, 'new', [], size: phone, sql: 'delete from exercise_logs'));
   }
 
-  testWidgets('routine sheet', (t) => shot(t, 'sheet-dark', act: () => t.tap(find.byIcon(Icons.more_horiz_rounded).first)));
-
   void running() {
     final manager = WorkoutManager()..startWorkout();
     manager.addExercise(model.Exercise(id: 'x', name: 'Bench Press', category: 'Chest', lastLog: ''));
@@ -155,6 +155,39 @@ void main() {
     ]);
     manager.minimize();
   }
+
+  // Exercise page.
+  for (final b in Brightness.values) {
+    Future<void> page(WidgetTester t, String name, String exercise, {List<String> taps = const [], Size size = const Size(390, 1600), double textScale = 1, Widget? home, bool minimized = false, bool resting = false, String? sql}) =>
+        shot(t, 'exercise-$name-${b.name}', brightness: b, home: home ?? ExercisePage(exerciseName: exercise), size: size, textScale: textScale,
+            prepare: (db) async => sql == null ? null : db.customStatement(sql), act: () async {
+          if (minimized) running();
+          if (resting) RestTimerNotifier().start();
+          for (final text in taps) {
+            await t.pump();
+            await t.tap(find.text(text).last);
+            await t.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+            await t.pump(const Duration(milliseconds: 500));
+          }
+        }).whenComplete(RestTimerNotifier().cancel);
+    const phone = Size(390, 844);
+    testWidgets('exercise weighted ${b.name}', (t) => page(t, 'weighted', 'Squat'));
+    testWidgets('exercise few ${b.name}', (t) => page(t, 'few', 'Bench Press', taps: ['All time']));
+    testWidgets('exercise timed ${b.name}', (t) => page(t, 'timed', 'Plank'));
+    testWidgets('exercise new ${b.name}', (t) => page(t, 'new', 'Deadlift', size: phone, sql: "delete from exercise_logs where exercise_name = 'Deadlift'"));
+    testWidgets('exercise log ${b.name}', (t) => page(t, 'log', 'Bench Press', taps: ['Log sets'], size: phone));
+    testWidgets('exercise resting ${b.name}', (t) => page(t, 'resting', 'Bench Press', taps: ['Log sets'], size: phone, resting: true));
+    testWidgets('exercise logtimed ${b.name}', (t) => page(t, 'logtimed', 'Plank', taps: ['Log sets'], size: phone));
+    testWidgets('exercise measure ${b.name}', (t) => page(t, 'measure', 'Squat', taps: ['Heaviest set'], size: phone));
+    testWidgets('exercise small ${b.name}', (t) => page(t, 'small', 'Bench Press', size: const Size(320, 1400)));
+    testWidgets('exercise smalllog ${b.name}', (t) => page(t, 'smalllog', 'Squat', taps: ['Log sets'], size: const Size(320, 568)));
+    testWidgets('exercise large ${b.name}', (t) => page(t, 'large', 'Bench Press', textScale: 1.3));
+    testWidgets('exercise running ${b.name}', (t) => page(t, 'running', 'Bench Press', size: phone, minimized: true));
+    testWidgets('exercise sessions ${b.name}', (t) => page(t, 'sessions', '', home: const SeeAllHistoryScreen(exerciseName: 'Squat'), size: phone));
+  }
+
+  testWidgets('routine sheet', (t) => shot(t, 'sheet-dark', act: () => t.tap(find.byIcon(Icons.more_horiz_rounded).first)));
+
 
   testWidgets('running', (t) => shot(t, 'running-dark', act: () async => running()));
   testWidgets('running light', (t) => shot(t, 'running-light', brightness: Brightness.light, act: () async => running()));

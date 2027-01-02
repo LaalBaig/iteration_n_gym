@@ -111,6 +111,13 @@ class WorkoutManager extends ChangeNotifier {
   // Temporary storage for logs during an active workout
   final Map<String, List<Map<String, dynamic>>> _workoutLogs = {};
 
+  /// Sets and notes being entered in "Log sets" on an exercise's own page.
+  /// Apart from [_workoutLogs]: they never belong to the active workout, even
+  /// when it has the same exercise. Kept until saved, so closing the sheet
+  /// loses nothing and a running timer goes on.
+  final Map<String, List<Map<String, dynamic>>> _looseLogs = {};
+  final Map<String, String> _looseNotes = {};
+
   // Per-exercise notes for the current workout
   final Map<String, String> _exerciseNotes = {};
   
@@ -526,6 +533,23 @@ class WorkoutManager extends ChangeNotifier {
     return _workoutLogs[exerciseName];
   }
 
+  void setLooseLogs(String exerciseName, List<Map<String, dynamic>> sets) {
+    _looseLogs[exerciseName] = sets;
+    _changed();
+  }
+
+  List<Map<String, dynamic>>? looseLogsOf(String exerciseName) => _looseLogs[exerciseName];
+
+  void setLooseNote(String exerciseName, String note) => _looseNotes[exerciseName] = note;
+
+  String looseNoteOf(String exerciseName) => _looseNotes[exerciseName] ?? '';
+
+  void clearLoose(String exerciseName) {
+    _looseLogs.remove(exerciseName);
+    _looseNotes.remove(exerciseName);
+    _changed();
+  }
+
   // Timed sets. A running set's map holds 'runningSinceMs' (epoch ms it would
   // have started from zero) and optionally 'targetTime' (seconds). Stopping
   // happens here, not in the card: cards scrolled off screen don't exist.
@@ -538,21 +562,27 @@ class WorkoutManager extends ChangeNotifier {
   /// set is otherwise stored with the time it had when started (0 s), and
   /// would be dropped as empty on finish.
   void stopSetTimers() {
-    if (_stopRunningSets((_) => true).isEmpty) return;
+    if (_stopRunningSets((_) => true).count == 0) return;
     setTimersStopped.value++;
     _changed();
   }
 
   /// Stops the running sets [where] matches and stores the time each reached,
-  /// at most its target. Returns the names of their exercises.
-  List<String> _stopRunningSets(bool Function(Map<String, dynamic> set) where) {
+  /// at most its target. Returns how many, and the exercises of those in the
+  /// workout.
+  ({int count, Set<String> inWorkout}) _stopRunningSets(bool Function(Map<String, dynamic> set) where) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final stopped = <String>[];
-    for (final name in _workoutLogs.keys.toList()) {
-      _workoutLogs[name] = _workoutLogs[name]!.map((set) {
+    var count = 0;
+    final inWorkout = <String>{};
+    for (final (logs, name) in [
+      for (final name in _workoutLogs.keys) (_workoutLogs, name),
+      for (final name in _looseLogs.keys) (_looseLogs, name),
+    ]) {
+      logs[name] = logs[name]!.map((set) {
         final since = set['runningSinceMs'] as int?;
         if (since == null || !where(set)) return set;
-        stopped.add(name);
+        count++;
+        if (identical(logs, _workoutLogs)) inWorkout.add(name);
         var seconds = (now - since) ~/ 1000;
         final target = (set['targetTime'] as int?) ?? 0;
         if (target > 0 && seconds > target) seconds = target;
@@ -560,7 +590,7 @@ class WorkoutManager extends ChangeNotifier {
           ..remove('runningSinceMs');
       }).toList();
     }
-    return stopped;
+    return (count: count, inWorkout: inWorkout);
   }
 
   Timer? _setAlarm;
@@ -577,7 +607,7 @@ class WorkoutManager extends ChangeNotifier {
   /// at the next set to reach its target. Called on every change.
   void _armSetAlarm() {
     int? next;
-    for (final set in _workoutLogs.values.expand((sets) => sets)) {
+    for (final set in [..._workoutLogs.values, ..._looseLogs.values].expand((sets) => sets)) {
       final at = _setDeadlineMs(set);
       if (at != null && (next == null || at < next)) next = at;
     }
@@ -609,7 +639,7 @@ class WorkoutManager extends ChangeNotifier {
     if (deadline == null) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final finished = _stopRunningSets((set) => (_setDeadlineMs(set) ?? now + 1) <= now);
-    if (finished.isEmpty) {
+    if (finished.count == 0) {
       _armSetAlarm(); // fired a moment early
       return;
     }
@@ -627,7 +657,7 @@ class WorkoutManager extends ChangeNotifier {
     }
 
     // Rest began when the set ended, even if we only find out now.
-    if (_isActive && _activeExercises.any((e) => finished.contains(e.name))) {
+    if (_isActive && _activeExercises.any((e) => finished.inWorkout.contains(e.name))) {
       final rest = RestTimerNotifier.defaultSeconds - lateMs ~/ 1000;
       if (rest > 0) RestTimerNotifier().start(seconds: rest);
     }
@@ -757,6 +787,8 @@ class WorkoutManager extends ChangeNotifier {
     }
     rename(_workoutLogs);
     rename(_exerciseNotes);
+    rename(_looseLogs);
+    rename(_looseNotes);
     rename(_pendingCatalog);
     if (_currentExerciseName == oldName) _currentExerciseName = newName;
     if (_focusExercise == oldName) _focusExercise = newName;

@@ -9,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
-import 'package:gym_app_winter/palette/color_scheme.dart';
 import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/services/workout_draft_store.dart';
@@ -17,19 +16,6 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _longName = 'Single Arm Half Kneeling Cable Lateral Raise Hold'; // 49 of 50
-
-const _timerTheme = RestTimerTheme(
-  buttonActiveBg: Colors.indigo,
-  buttonInactiveBg: Colors.indigo,
-  buttonActiveTextColor: Colors.white,
-  buttonInactiveTextColor: Colors.white,
-  popupBg: Colors.white,
-  popupTextColor: Colors.black,
-  trackColor: Colors.grey,
-  arcColor: Colors.indigo,
-  adjustBtnBg: Colors.grey,
-  adjustBtnTextColor: Colors.black,
-);
 
 void main() {
   final manager = WorkoutManager();
@@ -80,7 +66,7 @@ void main() {
       }
     });
     await settle(tester, () => tester.pumpWidget(MaterialApp.router(
-          theme: (dark ? ThemeData.dark() : ThemeData.light()).copyWith(extensions: const [_timerTheme]),
+          theme: dark ? ThemeData.dark() : ThemeData.light(),
           routerConfig: router,
         )));
   }
@@ -101,20 +87,30 @@ void main() {
     });
   }
 
-  testWidgets('"Log Exercise" stores a timed set as time, and it shows in history', (tester) async {
+  Future<List<ExerciseLog>> logsOf(WidgetTester tester) async =>
+      (await tester.runAsync(() => db.select(db.exerciseLogs).get()))!;
+
+  testWidgets('"Log sets" stores a timed set as time, and Undo takes it back', (tester) async {
     await pumpPage(tester);
+    expect(find.text('No sets yet'), findsOneWidget);
+    await tester.tap(find.text('Log sets'));
+    await tester.pumpAndSettle();
+    // At the bottom, near the thumb.
+    expect(tester.getBottomLeft(find.text('Save sets')).dy, greaterThan(1500));
+    await tester.tap(find.text('Save sets')); // nothing entered
+    await tester.pumpAndSettle();
+    expect(find.text('Record a time for set 1 first'), findsOneWidget);
+
     // One minute, entered as done.
-    await tester.ensureVisible(find.text('–').last);
-    await tester.tap(find.text('–').last);
+    await tester.tap(find.bySemanticsLabel('Target –, edit, set 1'));
     await tester.pumpAndSettle();
     await tester.drag(find.byKey(const ValueKey('minutes')), const Offset(0, -44));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Log as done'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Log Exercise'));
-    await tester.tap(find.text('Log Exercise'));
-    await tester.pumpAndSettle();
-    await settle(tester, () => tester.tap(find.widgetWithText(ElevatedButton, 'Log Exercise')));
+    await settle(tester, () => tester.tap(find.text('Save 1 set')));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
 
     final items = (await tester.runAsync(() => db.watchWorkoutsWithLogs().first))!;
     expect(items.single.workout.isStandalone, isTrue);
@@ -122,6 +118,48 @@ void main() {
     expect((log.time, log.weight, log.exerciseId), (60, 0, 'custom_1'));
     final row = await tester.runAsync(() => (db.select(db.exercises)).getSingle());
     expect(row!.lastLog, isNotEmpty);
+    expect(find.text('Save 1 set'), findsNothing); // closed
+    expect(find.text('Your best'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Log it again to see your progress'), findsOneWidget);
+
+    await settle(tester, () => tester.tap(find.text('Undo')));
+    await settle(tester);
+    expect(await logsOf(tester), isEmpty);
+    expect(find.text('No sets yet'), findsOneWidget);
+    await teardown(tester);
+  });
+
+  testWidgets('"Log sets" stays apart from a workout with the same exercise, and keeps what was entered', (tester) async {
+    await pumpPage(tester, loggedSeconds: 45);
+    manager.startWorkout();
+    manager.addExercise(model.Exercise(id: 'r', name: 'Wall Sit', lastLog: '', category: 'Quads', trackingType: 'Time based'));
+    manager.addLogsForExercise('Wall Sit', [{'weight': 0, 'reps': 0, 'time': 30, 'isCompleted': 1}]);
+
+    await tester.tap(find.text('Log sets').last);
+    await tester.pumpAndSettle();
+    // Last time's 45 seconds are the target, not time done.
+    expect(find.bySemanticsLabel('Target 0:45, edit, set 1'), findsOneWidget);
+    expect(find.text('Save sets'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Target 0:45, edit, set 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log as done'));
+    await tester.pumpAndSettle();
+    expect(manager.getLogsForExercise('Wall Sit')!.single['time'], 30);
+    expect(manager.completedSetsCount, 1);
+
+    await tester.tap(find.bySemanticsLabel('Close').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log sets').last);
+    await tester.pumpAndSettle();
+    await settle(tester, () => tester.tap(find.text('Save 1 set')));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect([for (final l in await logsOf(tester)) l.time], [45, 45]);
+    expect(manager.activeExercises.single.name, 'Wall Sit');
+    expect(manager.getLogsForExercise('Wall Sit')!.single['time'], 30);
+    await tester.pump(const Duration(seconds: 5)); // the message goes
+    await tester.pumpAndSettle();
     await teardown(tester);
   });
 
@@ -134,7 +172,7 @@ void main() {
       manager.addExercise(model.Exercise(id: 'r_1', name: 'Wall Sit', lastLog: '', category: 'Quads', trackingType: 'Time based'));
       manager.addLogsForExercise('Wall Sit', [{'weight': 0, 'reps': 0, 'time': 30, 'isCompleted': 1}]);
 
-      await settle(tester, () => tester.tap(find.byTooltip('Edit exercise')));
+      await settle(tester, () => tester.tap(find.bySemanticsLabel('Edit exercise')));
       await tester.pumpAndSettle();
       expect(find.text('Edit Custom Exercise'), findsOneWidget);
       expect(find.text('Time-based?'), findsOneWidget); // open, as it is timed
@@ -175,7 +213,7 @@ void main() {
   testWidgets('changing the type warns, keeps old sets, and is refused during a workout', (tester) async {
     await pumpPage(tester, loggedSeconds: 45);
     Future<void> openAndPickWeights() async {
-      await settle(tester, () => tester.tap(find.byTooltip('Edit exercise')));
+      await settle(tester, () => tester.tap(find.bySemanticsLabel('Edit exercise')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('No'));
       await tester.pumpAndSettle();
@@ -207,9 +245,14 @@ void main() {
     await settle(tester);
 
     expect((await row()).trackingType, 'Weight based');
-    expect(find.text('kg'), findsOneWidget); // the set card follows
-    expect(find.textContaining('00:45'), findsWidgets); // the old set still reads as a time
-    expect(find.text('Start logging to see progress'), findsOneWidget); // the chart starts again
+    expect(find.text('0:45'), findsOneWidget); // the old set still reads as a time
+    expect(find.text('Your best'), findsNothing); // and is no best weight
+    expect(find.text('Log it again to see your progress'), findsOneWidget); // the chart starts again
+    await tester.pump(const Duration(seconds: 5)); // the message goes
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log sets'));
+    await tester.pumpAndSettle();
+    expect(find.text('kg'), findsOneWidget); // the sheet follows
     expect(tester.takeException(), isNull);
     await teardown(tester);
   });
@@ -225,7 +268,7 @@ void main() {
     });
     manager.startWorkout();
     manager.addExercise(model.Exercise(id: 'x', name: 'Zercher March', lastLog: '', category: 'Legs'));
-    await settle(tester, () => tester.tap(find.byTooltip('Edit exercise')));
+    await settle(tester, () => tester.tap(find.bySemanticsLabel('Edit exercise')));
     await tester.pumpAndSettle();
 
     for (final (name, message) in [
@@ -253,7 +296,7 @@ void main() {
 
   testWidgets('catalog exercises have no edit button, and long names wrap', (tester) async {
     await pumpPage(tester, id: 'ex_1', name: _longName);
-    expect(find.byTooltip('Edit exercise'), findsNothing);
+    expect(find.bySemanticsLabel('Edit exercise'), findsNothing);
     final title = tester.renderObject<RenderParagraph>(find.text(_longName));
     expect(title.didExceedMaxLines, isFalse);
     expect(title.size.height, greaterThan(30)); // more than one line

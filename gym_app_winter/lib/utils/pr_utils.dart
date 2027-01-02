@@ -88,6 +88,23 @@ Set<int> prLogIds(List<ExerciseLogWithWorkout> logs, LogSetCardVariant variant) 
   };
 }
 
+/// [prLogIds] without those of the first workout: nothing to beat there. Each
+/// way of logging has its own first workout.
+Set<int> recordLogIds(List<ExerciseLogWithWorkout> logs, LogSetCardVariant variant) {
+  final first = <LogSetCardVariant, Workout>{};
+  for (final l in logs) {
+    final known = first[loggedVariant(l.log, variant)];
+    if (known == null || l.workout.startTime.isBefore(known.startTime)) {
+      first[loggedVariant(l.log, variant)] = l.workout;
+    }
+  }
+  final records = prLogIds(logs, variant);
+  return {
+    for (final l in logs)
+      if (records.contains(l.log.id) && l.workout.id != first[loggedVariant(l.log, variant)]!.id) l.log.id,
+  };
+}
+
 /// The sets that were a record when done, without those of the first workout
 /// of an exercise: that one has nothing to beat.
 List<LogWithWorkoutAndExercise> recordSets(List<LogWithWorkoutAndExercise> logs) {
@@ -105,20 +122,11 @@ List<LogWithWorkoutAndExercise> recordSets(List<LogWithWorkoutAndExercise> logs)
             exerciseType: exercise.exerciseType,
             category: exercise.category,
           );
-    final records = prLogIds(
+    final records = recordLogIds(
       [for (final l in ofExercise) ExerciseLogWithWorkout(log: l.log, workout: l.workout)],
       variant,
     );
-    // Each way of logging has its own first workout.
-    final first = <LogSetCardVariant, Workout>{};
-    for (final l in ofExercise) {
-      final known = first[loggedVariant(l.log, variant)];
-      if (known == null || l.workout.startTime.isBefore(known.startTime)) {
-        first[loggedVariant(l.log, variant)] = l.workout;
-      }
-    }
-    result.addAll(ofExercise.where((l) =>
-        records.contains(l.log.id) && l.workout.id != first[loggedVariant(l.log, variant)]!.id));
+    result.addAll(ofExercise.where((l) => records.contains(l.log.id)));
   }
   return result;
 }

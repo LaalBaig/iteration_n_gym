@@ -16,8 +16,8 @@ import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
-import 'package:gym_app_winter/widgets/confirm_log.dart';
 import 'package:gym_app_winter/widgets/pop_in.dart';
+import 'package:gym_app_winter/widgets/rest_controls.dart';
 import 'package:gym_app_winter/widgets/swipe_to_remove.dart';
 import 'package:gym_app_winter/widgets/wheel_sheets.dart';
 
@@ -31,7 +31,10 @@ class LogSetCard extends StatefulWidget {
   final String exerciseName;
   final VoidCallback onAddSet;
   final FutureOr<void> Function(List<Map<String, dynamic>>) onFinish;
-  final bool showLogButton;
+
+  /// The "Log sets" sheet of the exercise page: sets that belong to no
+  /// workout, kept in the manager's loose logs until [onFinish] saves them.
+  final bool isLogSheet;
   final LogSetCardVariant variant;
 
   final String? headerTitle;
@@ -60,7 +63,7 @@ class LogSetCard extends StatefulWidget {
     required this.exerciseName,
     required this.onAddSet,
     required this.onFinish,
-    this.showLogButton = true,
+    this.isLogSheet = false,
     this.variant = LogSetCardVariant.weighted,
     this.headerTitle,
     this.onRemove,
@@ -188,12 +191,23 @@ class _LogSetCardState extends State<LogSetCard> {
   _SetData? _celebrating;
   Timer? _celebration;
 
-  /// The live active-workout card (not the routine builder or the standalone
-  /// "Log Exercise" page). Only here is a set's completion tracked per row —
+  /// The live active-workout card (not the routine builder or the "Log sets"
+  /// sheet). Only here is a set's completion tracked per row —
   /// a tick (or stopping a timed set) completes it and starts the rest timer,
   /// and only completed sets are saved.
   bool get _isLiveWorkout =>
-      widget.showCheckmark && !widget.showLogButton && widget.onChanged == null;
+      widget.showCheckmark && !widget.isLogSheet && widget.onChanged == null;
+
+  /// Sets are done here, now: a time has a target and a stopwatch. The editors
+  /// only hold values.
+  bool get _timesSets => widget.showCheckmark || widget.isLogSheet;
+
+  bool get _hasTicks => widget.showCheckmark && !widget.isLogSheet;
+
+  /// Where the sets are kept when there is no [LogSetCard.onChanged].
+  List<Map<String, dynamic>>? _stored() => widget.isLogSheet
+      ? WorkoutManager().looseLogsOf(widget.exerciseName)
+      : WorkoutManager().getLogsForExercise(widget.exerciseName);
 
   _SetData _createSetData({double weight = 0, int reps = 0}) {
     return _SetData(
@@ -215,13 +229,18 @@ class _LogSetCardState extends State<LogSetCard> {
     }
 
     if (widget.onChanged == null) {
-      _exerciseNote = WorkoutManager().getNoteForExercise(widget.exerciseName);
+      _exerciseNote = widget.isLogSheet
+          ? WorkoutManager().looseNoteOf(widget.exerciseName)
+          : WorkoutManager().getNoteForExercise(widget.exerciseName);
       _loadLastNote();
     } else {
       _exerciseNote = widget.note ?? '';
     }
 
-    if (widget.initialSets != null && widget.initialSets!.isNotEmpty) {
+    if (widget.isLogSheet) {
+      _sets.addAll((_stored() ?? widget.initialSets ?? const []).map(_fromMap));
+      if (_sets.isEmpty) _sets.add(_createSetData());
+    } else if (widget.initialSets != null && widget.initialSets!.isNotEmpty) {
       for (var setMap in widget.initialSets!) {
         double w = setWeight(setMap);
         int r = (setMap['reps'] as int?) ?? 0;
@@ -238,7 +257,7 @@ class _LogSetCardState extends State<LogSetCard> {
       }
     } else {
       // Check if there are existing active workout sets for this exercise
-      final activeSets = WorkoutManager().getLogsForExercise(widget.exerciseName);
+      final activeSets = _stored();
       if (activeSets != null && activeSets.isNotEmpty) {
         _sets.addAll(activeSets.map(_fromMap));
       } else {
@@ -299,7 +318,7 @@ class _LogSetCardState extends State<LogSetCard> {
   /// another set started) and stored the times; show the same values here.
   void _onSetTimersStopped() {
     if (!mounted || !_sets.any((s) => s.isRunning)) return;
-    final stored = WorkoutManager().getLogsForExercise(widget.exerciseName);
+    final stored = _stored();
     setState(() {
       for (var i = 0; i < _sets.length; i++) {
         final set = _sets[i];
@@ -318,7 +337,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
   /// A set was ticked, skipped, started or stopped from the notification.
   void _onSetsChangedOutside() {
-    final stored = WorkoutManager().getLogsForExercise(widget.exerciseName);
+    final stored = _stored();
     if (!mounted || stored == null) return;
     if (stored.length != _sets.length) {
       // A removed set came back through Undo.
@@ -398,25 +417,10 @@ class _LogSetCardState extends State<LogSetCard> {
         if (_prRows().isNotEmpty) _celebrated = true;
       }
       if (logs.isNotEmpty) {
-        final Map<String, List<ExerciseLog>> grouped = {};
-        for (var log in logs) {
-          grouped.putIfAbsent(log.workoutId, () => []).add(log);
-        }
-        final sortedIds = grouped.keys.toList()
-          ..sort((a, b) {
-            final tA = int.tryParse(a) ?? 0;
-            final tB = int.tryParse(b) ?? 0;
-            return tB.compareTo(tA);
-          });
-        if (sortedIds.isNotEmpty) {
-          final latestLogs = grouped[sortedIds.first]!;
-          latestLogs.sort((a, b) => a.setNumber.compareTo(b.setNumber));
-          if (mounted) {
-            setState(() {
-              _previousLogs = latestLogs;
-            });
-          }
-        }
+        // The latest workout by its date: one entered afterwards for an
+        // earlier day is not "previous".
+        final latest = logs.where((l) => l.workoutId == logs.first.workoutId).toList();
+        if (mounted) setState(() => _previousLogs = latest);
       }
     } catch (e) {
       // Handle or ignore gracefully
@@ -428,7 +432,7 @@ class _LogSetCardState extends State<LogSetCard> {
   /// own sets are already among the saved ones.
   Set<int> _prRows() {
     // Nothing to beat the first time an exercise is logged.
-    if (!widget.showCheckmark || _savedPrs == null || _savedPrs!.isEmpty) return const {};
+    if (!_hasTicks || _savedPrs == null || _savedPrs!.isEmpty) return const {};
     final tracker = _savedPrs!.copy();
     final rows = <int>{};
     for (var i = 0; i < _sets.length; i++) {
@@ -470,12 +474,11 @@ class _LogSetCardState extends State<LogSetCard> {
       newSet.weightFocusNode.addListener(_onFocusChanged);
       newSet.repsFocusNode.addListener(_onFocusChanged);
       _sets.add(newSet);
-      if (widget.onChanged == null) {
+      if (widget.onChanged == null && !widget.isLogSheet) {
         WorkoutManager().incrementSet();
       }
       _notifyChanges();
     });
-
   }
 
   void _onFocusChanged() {
@@ -492,11 +495,11 @@ class _LogSetCardState extends State<LogSetCard> {
       _sets.removeAt(index);
       _removed.add(set);
     });
-    if (widget.onChanged == null) WorkoutManager().decrementSet();
+    final live = widget.onChanged == null && !widget.isLogSheet;
+    if (live) WorkoutManager().decrementSet();
     _notifyChanges();
 
     final name = widget.exerciseName;
-    final live = widget.onChanged == null;
     showAppMessage(
       context,
       '$name: set ${index + 1} removed',
@@ -608,7 +611,7 @@ class _LogSetCardState extends State<LogSetCard> {
     final setData = _sets[index];
     // A set that can still be timed gets a target; a finished one (or one in
     // the routine builder / past-workout editor) has its time corrected.
-    final asksTarget = widget.showCheckmark && !setData.isCompleted;
+    final asksTarget = _timesSets && !setData.isCompleted;
     final result = await showSetTimeSheet(
       context,
       exercise: widget.exerciseName,
@@ -661,6 +664,8 @@ class _LogSetCardState extends State<LogSetCard> {
     final setsData = [for (final s in _sets) _toMap(s)];
     if (widget.onChanged != null) {
       widget.onChanged!(setsData);
+    } else if (widget.isLogSheet) {
+      WorkoutManager().setLooseLogs(widget.exerciseName, setsData);
     } else {
       WorkoutManager().addLogsForExercise(widget.exerciseName, setsData);
     }
@@ -674,7 +679,7 @@ class _LogSetCardState extends State<LogSetCard> {
         setData.markTouched();
         if (widget.variant == LogSetCardVariant.timed) {
           final seconds = log.time ?? log.weight.toInt();
-          if (widget.showCheckmark) {
+          if (_timesSets) {
             // Last time's result is something to aim for, not time done.
             if (!setData.isCompleted) setData.targetMs = seconds * 1000;
           } else {
@@ -737,24 +742,35 @@ class _LogSetCardState extends State<LogSetCard> {
     );
     if (note == null || !mounted) return;
     setState(() => _exerciseNote = note);
-    if (widget.onChanged == null) WorkoutManager().setNoteForExercise(widget.exerciseName, note);
+    if (widget.isLogSheet) {
+      WorkoutManager().setLooseNote(widget.exerciseName, note);
+    } else if (widget.onChanged == null) {
+      WorkoutManager().setNoteForExercise(widget.exerciseName, note);
+    }
     widget.onNoteChanged?.call(note);
   }
 
-  /// "Log Exercise" on the exercise page: checks every set, asks, saves, and
-  /// starts again with one empty set.
-  Future<void> _log() async {
-    for (final set in _sets) {
-      set.weightFocusNode.unfocus();
-      set.repsFocusNode.unfocus();
-    }
+  /// A row nobody filled in; "Save" leaves it out.
+  static bool _isEmptyRow(_SetData s) => s.weight <= 0 && s.reps <= 0 && s.durationMs < 1000;
+
+  int get _filledSets => _sets.where((s) => !_isEmptyRow(s)).length;
+
+  bool _isSaving = false;
+
+  /// "Save 3 sets" in the sheet. A half-filled row is asked about, an empty
+  /// one left out.
+  Future<void> _save() async {
+    if (_isSaving) return;
     for (final (i, set) in _sets.indexed) {
+      if (set.isRunning) _toggleTimer(i);
+    }
+    final filled = <_SetData>[];
+    for (final (i, set) in _sets.indexed) {
+      if (_isEmptyRow(set) && (_filledSets > 0)) continue;
       final missing = switch (widget.variant) {
-        LogSetCardVariant.weighted
-            when set.weightTextController.text.trim().isEmpty || set.repsTextController.text.trim().isEmpty =>
+        LogSetCardVariant.weighted when set.weight <= 0 || set.reps <= 0 =>
           'Enter the weight and reps for set ${i + 1} first',
-        LogSetCardVariant.bodyweight when set.repsTextController.text.trim().isEmpty =>
-          'Enter the reps for set ${i + 1} first',
+        LogSetCardVariant.bodyweight when set.reps <= 0 => 'Enter the reps for set ${i + 1} first',
         LogSetCardVariant.timed when set.durationMs < 1000 => 'Record a time for set ${i + 1} first',
         _ => null,
       };
@@ -762,31 +778,21 @@ class _LogSetCardState extends State<LogSetCard> {
         showAppMessage(context, missing, bottom: widget.messageBottom);
         return;
       }
+      filled.add(set);
     }
-    final shouldLog = await showDialog<bool>(context: context, builder: (_) => const ConfirmLog());
-    if (shouldLog != true || !mounted) return;
-
-    await widget.onFinish([
-      for (final set in _sets)
-        {
-          'weight': widget.variant == LogSetCardVariant.weighted ? set.weight : 0,
-          'reps': widget.variant == LogSetCardVariant.timed ? 0 : set.reps,
-          if (widget.variant == LogSetCardVariant.timed) 'time': set.durationMs ~/ 1000,
-        },
-    ]);
-    WorkoutManager().removeExercise(widget.exerciseName);
-    if (!mounted) return;
-    setState(() {
-      _removed.addAll(_sets);
-      _sets.clear();
-      final set = _createSetData();
-      set.weightFocusNode.addListener(_onFocusChanged);
-      set.repsFocusNode.addListener(_onFocusChanged);
-      _sets.add(set);
-      _loadPreviousLogs();
-    });
-    WorkoutManager().incrementSet();
-    _notifyChanges();
+    _isSaving = true;
+    try {
+      await widget.onFinish([
+        for (final set in filled)
+          {
+            'weight': widget.variant == LogSetCardVariant.weighted ? set.weight : 0,
+            'reps': widget.variant == LogSetCardVariant.timed ? 0 : set.reps,
+            if (widget.variant == LogSetCardVariant.timed) 'time': set.durationMs ~/ 1000,
+          },
+      ]);
+    } finally {
+      _isSaving = false;
+    }
   }
 
   // ---------------------------------------------------------------- drawing
@@ -835,6 +841,63 @@ class _LogSetCardState extends State<LogSetCard> {
         : _sets.where((s) => !s.isCompleted && !s.isTyped && !s.isSkipped && !s.isRunning).firstOrNull;
     final records = _prRows();
 
+    final table = [
+      // A workout's own note, or an editor that saves notes.
+      if (widget.onChanged == null || widget.onNoteChanged != null) _buildNote(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, 0),
+        child: ExcludeSemantics(
+          child: SizedBox(
+            height: 24,
+            child: _columns(
+              number: _heading('Set'),
+              previous: _heading('Previous'),
+              values: switch (widget.variant) {
+                LogSetCardVariant.weighted => [_heading('kg'), _heading('Reps')],
+                LogSetCardVariant.bodyweight => [_heading('Reps')],
+                LogSetCardVariant.timed => [_heading('Time')],
+              },
+            ),
+          ),
+        ),
+      ),
+      for (final (i, set) in _sets.indexed)
+        set.isRunning
+            ? _buildRunningSet(i, set)
+            : SwipeToRemove(
+                key: ObjectKey(set),
+                enabled: _sets.length > 1,
+                isOpen: _openRow == set,
+                onOpenChanged: (open) => setState(() => _openRow = open ? set : null),
+                semanticLabel: 'Remove set ${i + 1}',
+                onRemove: () => _removeSet(set),
+                child: _buildSet(i, set, isNext: set == next, isRecord: records.contains(i)),
+              ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, AppSize.margin),
+        child: Row(
+          children: [
+            // Editors and the sheet have a minus in every row instead.
+            if (_hasTicks) ...[
+              AppIconButton(
+                icon: Icons.remove_rounded,
+                semanticLabel: 'Remove the last set of ${widget.exerciseName}',
+                fill: p.raised,
+                onTap: _sets.length > 1 && !_sets.last.isCompleted && !_sets.last.isRunning
+                    ? () => _removeSet(_sets.last)
+                    : null,
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: AppButton(label: 'Add set', icon: Icons.add_rounded, expand: true, onTap: _addSet),
+            ),
+          ],
+        ),
+      ),
+    ];
+
+    if (widget.isLogSheet) return _buildSheet(table);
     return AppCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -849,7 +912,10 @@ class _LogSetCardState extends State<LogSetCard> {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Semantics(header: true, child: Text(widget.headerTitle ?? 'Log sets', style: AppText.section)),
+                      child: Semantics(
+                        header: true,
+                        child: Text(widget.headerTitle ?? widget.exerciseName, style: AppText.section),
+                      ),
                     ),
                   ),
                   if (hasOptions)
@@ -863,72 +929,58 @@ class _LogSetCardState extends State<LogSetCard> {
               ),
             ),
           ),
-          // A workout's own note, or an editor that saves notes.
-          if (widget.onChanged == null || widget.onNoteChanged != null) _buildNote(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, 0),
-            child: ExcludeSemantics(
-              child: SizedBox(
-                height: 24,
-                child: _columns(
-                  number: _heading('Set'),
-                  previous: _heading('Previous'),
-                  values: switch (widget.variant) {
-                    LogSetCardVariant.weighted => [_heading('kg'), _heading('Reps')],
-                    LogSetCardVariant.bodyweight => [_heading('Reps')],
-                    LogSetCardVariant.timed => [_heading('Time')],
-                  },
-                ),
-              ),
-            ),
-          ),
-          for (final (i, set) in _sets.indexed)
-            set.isRunning
-                ? _buildRunningSet(i, set)
-                : SwipeToRemove(
-                    key: ObjectKey(set),
-                    enabled: _sets.length > 1,
-                    isOpen: _openRow == set,
-                    onOpenChanged: (open) => setState(() => _openRow = open ? set : null),
-                    semanticLabel: 'Remove set ${i + 1}',
-                    onRemove: () => _removeSet(set),
-                    child: _buildSet(i, set, isNext: set == next, isRecord: records.contains(i)),
-                  ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, AppSize.margin),
-            child: Row(
-              children: [
-                // Editors have a minus in every row instead.
-                if (widget.showCheckmark) ...[
-                  AppIconButton(
-                    icon: Icons.remove_rounded,
-                    semanticLabel: 'Remove the last set of ${widget.exerciseName}',
-                    fill: p.raised,
-                    onTap: _sets.length > 1 && !_sets.last.isCompleted && !_sets.last.isRunning
-                        ? () => _removeSet(_sets.last)
-                        : null,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: AppButton(label: 'Add set', icon: Icons.add_rounded, expand: true, onTap: _addSet),
-                ),
-              ],
-            ),
-          ),
-          if (widget.showLogButton)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppSize.margin, 0, AppSize.margin, AppSize.margin),
-              child: AppButton(
-                label: 'Log Exercise',
-                kind: AppButtonKind.main,
-                expand: true,
-                height: 52,
-                onTap: _log,
-              ),
-            ),
+          ...table,
         ],
       ),
+    );
+  }
+
+  /// Title and buttons stay in view; the sets scroll between them.
+  Widget _buildSheet(List<Widget> table) {
+    final count = _filledSets;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(AppSize.margin, 8, 4, 4),
+          child: Row(
+            children: [
+              Expanded(child: Semantics(header: true, child: Text('Log sets', style: AppText.section))),
+              AppIconButton(
+                icon: Icons.close_rounded,
+                semanticLabel: 'Close',
+                color: context.palette.secondary,
+                onTap: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: table),
+          ),
+        ),
+        Padding(
+          // The gap stays when the sets scroll.
+          padding: const EdgeInsets.fromLTRB(AppSize.margin, 8, AppSize.margin, 0),
+          child: Row(
+            children: [
+              const RestButton(),
+              const SizedBox(width: 8),
+              Expanded(
+                child: AppButton(
+                  label: switch (count) { 0 => 'Save sets', 1 => 'Save 1 set', _ => 'Save $count sets' },
+                  kind: AppButtonKind.main,
+                  expand: true,
+                  height: AppSize.mainButton,
+                  onTap: _save,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -984,7 +1036,7 @@ class _LogSetCardState extends State<LogSetCard> {
 
   Widget _buildSet(int index, _SetData set, {required bool isNext, required bool isRecord}) {
     final p = context.palette;
-    final ticks = widget.showCheckmark;
+    final ticks = _hasTicks;
     final done = ticks && set.isCompleted;
     // Full strength: done, typed, or next. In an editor every set is typed.
     final celebrates = done && _celebrating == set;
@@ -1076,7 +1128,10 @@ class _LogSetCardState extends State<LogSetCard> {
             ),
           ],
         ],
-        action: ticks ? _buildTick(index, set, isNext: isNext) : _buildMinus(index, set),
+        // In the sheet a set without a time can be timed; the others only go.
+        action: ticks || (widget.isLogSheet && widget.variant == LogSetCardVariant.timed && set.durationMs < 1000)
+            ? _buildTick(index, set, isNext: isNext || !ticks)
+            : _buildMinus(index, set),
       ),
     );
   }

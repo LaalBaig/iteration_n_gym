@@ -75,6 +75,7 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 | Backlog FT-11 to FT-14 — live workout notification | ✅ Merged to `main`; iPhone: lock screen checked by user on a real phone (build 8, reported 2027-01-01) and on the simulator (iOS 26); ⚠️ Android only compiled, never run | iPhone: Live Activity (lock screen + Dynamic Island), iOS 16.2+; buttons need iOS 17. Android: ongoing foreground service notification. Shows the current exercise and set, a countdown and bar for rest and timed sets, and Done / Start / Stop / Skip. `WorkoutManager.currentStep` picks the set (running one, else the next open one from the exercise last worked on) and `perform()` does the press; a press on a set that already moved on is ignored. `LiveWorkout` (`lib/services/live_workout.dart`) sends the content over one channel. A skipped set carries `isSkipped: 1`: shown greyed with "Skipped", not saved unless ticked or edited. Sets without values can't be ticked there. Limits: if iOS ended the app, a press is kept and applied at the next launch, and the activity says to open the app; iOS removes an activity after 8 hours. Tests: `live_workout_test.dart`, `log_set_card_test.dart`. |
 | Visual overhaul (FT-28 to FT-30) | 🚧 Building, branch `visual-overhaul` | All screens are drawn and agreed. Built: theme, bundled DM Sans, shared parts, tab bar, bar of a running workout, Workout tab with heatmap, weekly streak (goal fixed at 3 until Profile is built, FT-32) and records; Active workout with the new `LogSetCard` (shared by the exercise page and both editors), bottom bar for rest / stop / exercises, swipe to remove with Undo, sheets for note, target and start time. "Add set" in a workout now copies the values as a grey suggestion: it counts once ticked or edited. A record star needs a ticked set and an earlier workout to beat. Save workout, the "New record" moment and the workout summary (FT-31; rules in `lib/utils/workout_summary.dart`). Fixed: moving an exercise one place down did nothing. The other screens have the new colours but the old layout. Decisions and the link to the drawings: `../design/DESIGN.md`. |
 | Visual overhaul — Stats tab (FT-29, with FT-24 and FT-25) | 🚧 Branch `visual-overhaul`; tests and drawn pictures, not tried on a phone | Three cards (`stats_volume_card`, `stats_muscles_card`, `stats_exercises_card`) replace the six old ones. Periods roll and end today (7 days, 4 weeks, 12 months, all time), with a comparison to the time before. Muscles: body picture (`body_figure.dart`, shapes in `constants/body_shapes.dart`), balance of six regions, and sets over time. The heaviest sets follow the period. **Before release:** the body picture is CC BY 4.0, so its credit must be visible in the app (planned for Profile). |
+| Visual overhaul — exercise page (FT-30) | 🚧 Branch `visual-overhaul`; tests and drawn pictures, not tried on a phone | Best, last time, progress with real dates, earlier sessions, notes; "Log sets" is a sheet, with a note. `fl_chart` is removed. Fixed: sets entered on this page during a workout counted in the totals of that workout, and with the same exercise "Log Exercise" took it out of the workout; they are now apart. Fixed: "Previous" used the workout entered last, not the one with the latest date. |
 | Release 1.2.0+8 (backlog batches 1–5; 1.1.0 was groups 1–9) | 🚧 In progress | Version bumped from `1.0.1+5`; branch merged to `main` and release builds cut from it. First release with schema v13 (v12 → v13 migration). Steps and traps: "Releasing" in `CLAUDE.md`. Build 6 reached TestFlight but is not to ship: its v13 step bricked the DB if a first launch was interrupted (column added, `user_version` still 12 → `duplicate column` on every open; seen on the simulator). Build 7 makes the step re-runnable (`_hasColumn()` guard, backfill only fills null ids); regression test in `database_exercise_id_test.dart`. Build 8 adds the backlog batches (schema v15); it is version 1.2.0 because Apple had already approved 1.1.0. Build 8 is on TestFlight; the user installed it over the app on their iPhone and the workout history was kept (2026-12-31; the version it replaced was not noted). The user also tried the live workout notification on the iPhone and it worked. Still to do: submit to the App Store; before Google Play, run the live workout notification on an Android phone and do the upgrade test (v12 → v15 if Play still has 1.0.1) with a Play internal build, then submit both stores (Play as staged rollout, iOS phased release). |
 | Bodyweight field accepts a comma — bug fix | ✅ Done | The onboarding and Profile fields dropped the comma, so "78,5" became 785 kg. Both now use `bodyweightInputFormatter` and `parseBodyweight()` (`weight_utils.dart`); 0 is not saved as a weight. Tests: `bodyweight_input_test.dart`. |
 | Ready-made routines: exercise names — bug fix | ✅ Done | 15 of 19 names ("Bench Press (Barbell)") were not in `assets/exercises.json`, so logging one made a second exercise with its own history and no muscles. The routines now live in `constants/ready_made_routines.dart` with catalog names; `exercise_catalog_test.dart` fails on a name that is not in the catalog. **Saved data:** `moveToCatalogNames()` runs at every launch (`_repairExerciseData` in `main.dart`) in one transaction: it renames saved routines and exercises, or moves the sets when the user has both. Exception (user decision): the dumbbell Romanian deadlift stays a second exercise when both have sets (`oldNamesKeptApart`). Custom and deleted exercises are not touched. A session that was open during the update is repaired at the next launch. Tests: `catalog_names_repair_test.dart`. |
@@ -87,7 +88,7 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 - [x] Active workout session with live timer (`WorkoutManager` singleton)
 - [x] Minimize/maximize workout — global `MinimizedWorkoutBar` persists across navigation
 - [x] Set logging — weight/reps/time variants (`log_set_card.dart`)
-- [x] Rest timer with interactive overlay (`RestTimerNotifier`, `rest_timer_button.dart`)
+- [x] Rest timer with interactive overlay (`RestTimerNotifier`, `rest_controls.dart`)
 - [x] Bodyweight and timed exercise tracking (separate input UI per type)
 - [x] Copy previous session's logs into a new set row
 - [x] PR (personal record) badge detection and display on set cards
@@ -126,11 +127,11 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 
 ### Stats Tab
 - [x] Three cards: volume, muscles, exercises (branch `visual-overhaul`; before: six insight cards)
-- [x] Progress chart (line/bar via `fl_chart`)
+- [x] Progress chart (`exercise_progress_card.dart`)
 
 ### UI / UX
 - [x] Dark / light mode with `SharedPreferences` persistence
-- [x] Material 3 with custom `ThemeExtension` for `RestTimerTheme`
+- [x] Material 3 with the `AppPalette` theme extension
 - [x] DM Sans font via `google_fonts`
 - [x] `ResponsiveHelper` for adaptive sizing
 - [x] `BouncingButton` animation on interactive elements
@@ -145,7 +146,7 @@ A living tracker of what's been built, what's in progress, and what's planned. U
 |---|---|---|
 | `MuscleGroup` ID generation | Uses `ms_hashCode` — not guaranteed unique across concurrent inserts in `addExerciseWithMuscles` | Low |
 | Schema migration v8/v9 | Both migrations drop + recreate routines tables identically — one is redundant | Low |
-| Thin test coverage | `test/` covers `WorkoutManager` tracking lists + draft persistence, DB exercise-id linking + v13 migration + `finishWorkout` (in-memory `NativeDatabase`), `RestTimerNotifier`, `WorkoutDraftStore`, `HistoryTile`, and `CustomBottomNavigationBar`. Still no coverage of `finishWorkout` (needs a test DB), DB queries, or volume calc | High |
+| Thin test coverage | `test/` covers `WorkoutManager` tracking lists + draft persistence, DB exercise-id linking + v13 migration + `finishWorkout` (in-memory `NativeDatabase`), `RestTimerNotifier`, `WorkoutDraftStore`, and `CustomBottomNavigationBar`. Still no coverage of `finishWorkout` (needs a test DB), DB queries, or volume calc | High |
 | Name-keyed routes / routines | `/exercise_page/:exerciseName`, `/see_all_history/:exerciseName` and `RoutineExercises.exerciseName` still identify exercises by name (resolved to an id via `resolveExerciseId`). Live names are unique, and a rename (FT-09) updates routines; it is offered only on the exercise page, because screens that hold a name (routine builder, past-workout editor) would go stale under it | Low |
 
 ---
@@ -216,6 +217,6 @@ Worked in this order; each group builds on the one before. Decisions already mad
 | Adding a screen | `lib/navigation/app_router.dart` + new file in `lib/screens/` |
 | DB schema change | `lib/database/database.dart` → bump `schemaVersion` → `dart run build_runner build` |
 | New stat | Maths in `lib/utils/stats_utils.dart` (tested), shown in one of the three `stats_*_card.dart` |
-| Theming / colours | `lib/palette/color_scheme.dart`, `lib/theme/app_theme.dart`, `main.dart` (RestTimerTheme) |
+| Theming / colours | `lib/palette/color_scheme.dart`, `lib/theme/app_theme.dart`, `lib/theme/app_palette.dart` |
 | Responsive sizing | `lib/utils/responsive_helper.dart` |
 | Data export | `lib/services/export_service.dart` (CSV/JSON building + share), `lib/screens/export_history_screen.dart` (UI) |

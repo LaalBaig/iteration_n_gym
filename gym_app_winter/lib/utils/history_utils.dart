@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
@@ -79,6 +80,17 @@ String formatClock(int seconds) {
   final hours = seconds ~/ 3600;
   final minutes = seconds % 3600 ~/ 60;
   return hours > 0 ? '$hours:${two(minutes)}:${two(seconds % 60)}' : '$minutes:${two(seconds % 60)}';
+}
+
+/// "Mon, Dec 28"; with the year only where the same day could also be meant
+/// in this one.
+String formatDay(DateTime day, DateTime now) =>
+    DateFormat(now.difference(day).inDays < 300 ? 'EEE, MMM d' : 'EEE, MMM d, y').format(day);
+
+/// "Today", "Yesterday", "4 days ago".
+String formatDaysAgo(DateTime day, DateTime now) {
+  final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+  return switch (days) { <= 0 => 'Today', 1 => 'Yesterday', _ => '$days days ago' };
 }
 
 /// "24 min", "1 h 5 min"; seconds only when there is not one full minute.

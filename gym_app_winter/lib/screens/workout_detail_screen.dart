@@ -609,7 +609,6 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                 exerciseName: exercise.name,
                 headerTitle: exercise.name,
                 variant: exercise.variant,
-                showLogButton: false,
                 showCheckmark: false,
                 initialSets: exercise.sets,
                 onChanged: (sets) {

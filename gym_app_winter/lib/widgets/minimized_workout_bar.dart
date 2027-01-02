@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/navigation/app_router.dart';
 import 'package:gym_app_winter/navigation/popup_observer.dart';
@@ -5,6 +7,7 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/discard_workout_dialog.dart';
@@ -13,6 +16,8 @@ import 'package:gym_app_winter/widgets/discard_workout_dialog.dart';
 /// workout" and is then the one solid shape on the screen.
 class MinimizedWorkoutBar extends StatelessWidget {
   const MinimizedWorkoutBar({super.key});
+
+  static const height = 60.0;
 
   static String _where(WorkoutManager manager) {
     final step = manager.currentStep;
@@ -42,13 +47,18 @@ class MinimizedWorkoutBar extends StatelessWidget {
             AppSize.margin,
             0,
             AppSize.margin,
-            CustomBottomNavigationBar.heightOf(context) + 12,
+            // Above the tab bar, and clear of a page's main button where there
+            // is no home indicator.
+            max(
+              CustomBottomNavigationBar.heightOf(context) + 12,
+              BottomActionBar.heightOf(context) - 12 + 4,
+            ),
           ),
           child: Material(
             color: p.main,
             shape: const StadiumBorder(),
             child: Container(
-              constraints: const BoxConstraints(minHeight: 60),
+              constraints: const BoxConstraints(minHeight: height),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [

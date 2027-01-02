@@ -15,8 +15,8 @@ The code is the source of truth. If a doc disagrees with the code, trust the cod
 
 ```sh
 flutter pub get
-flutter analyze                    # baseline is 5 infos, 0 errors — don't add new ones
-flutter test                       # test/ — WorkoutManager, HistoryTile, widget smoke test
+flutter analyze                    # baseline is 4 infos, 0 errors — don't add new ones
+flutter test                       # test/ — one file per area; see PROJECT_STATE.md
 dart run build_runner build --delete-conflicting-outputs   # after ANY change to lib/database/database.dart
 ```
 
@@ -37,7 +37,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 ## Conventions
 
 - **New design (branch `visual-overhaul`):** colours from `context.palette` (`lib/theme/app_palette.dart`), text from `AppText`, distances from `AppSize` (`lib/theme/app_text.dart`), parts from `app_button.dart`, `app_card.dart`, `app_sheet.dart`, `app_segments.dart`. These sizes are fixed points, not `ResponsiveHelper`. DM Sans is bundled; don't add `google_fonts` back. To look at screens without a device: `tool/screenshots.dart`.
-- **Colours (screens not redesigned yet):** use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension (`lib/palette/color_scheme.dart`). Every UI change must look right in **both light and dark mode** (dark is OLED black).
+- **Colours (screens not redesigned yet):** use `Theme.of(context).colorScheme` (and `lib/palette/color_scheme.dart`). Every UI change must look right in **both light and dark mode** (dark is OLED black).
 - **Sizing:** use `ResponsiveHelper` (`.w()`, `.h()`, `.sp()`) — design base is 390×844. It's safe to call without `init()` (returns identity), so widget tests can pump leaf widgets directly. But that means tests lay out at 390×844 even when the view is SE-sized; overflow tests must also set `ResponsiveHelper.screenWidth/Height` to 320×568 (see `stats_tab_test.dart`), since `h()` shrinks faster than `sp()` there.
 - **Volume:** always compute via `calcSetVolume()` in `lib/utils/volume_utils.dart` — bodyweight exercises add the user's bodyweight. Raw `reps * weight` is a known past bug. For saved workouts pass the workout's own `Workouts.bodyweightKg` (v14), never the current `Bodyweight.kg`; set that column when inserting a workout.
 - **PRs:** only `PrTracker` / `prLogIds` in `lib/utils/pr_utils.dart` decide what a record is: no earlier set had the same or more weight for the same or more reps (reps for bodyweight, time for timed). User decision, session 22; don't re-derive it in a widget.
@@ -54,7 +54,7 @@ Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstrack
 
 1. Merge the release branch into `main` (`--no-ff`) and build from `main`.
 2. Bump `version:` in `pubspec.yaml` — the only place; iOS (`FLUTTER_BUILD_NAME/NUMBER`) and Android (`flutter.versionCode`) both read it. The build number must exceed **every** build ever uploaded to either store (Play counts uploads that never went live — check App bundle explorer). The version name must be higher than the last one Apple approved, or the upload is refused.
-3. `flutter analyze` (baseline 5 infos, 0 errors) and `flutter test`.
+3. `flutter analyze` (baseline 4 infos, 0 errors) and `flutter test`.
 4. `flutter clean && flutter pub get` (always, if native plugins changed since the last release), then `flutter build ipa --release` and `flutter build appbundle --release`.
 5. iOS: Xcode → Window → Organizer → `build/ios/archive/Runner.xcarchive` → Distribute → App Store Connect. Then TestFlight → + Version → attach build → Submit for Review.
 6. Android: upload `build/app/outputs/bundle/release/app-release.aab` to Internal testing, then promote to Production as a staged rollout.
@@ -79,6 +79,7 @@ Traps:
 - Renaming an exercise must update `ExerciseLogs`, `RoutineExercises` and the active workout: use `updateCustomExercise()` plus `WorkoutManager.renameExercise()`.
 - Live workout notification: Dart decides everything (`LiveWorkout.content()`, `WorkoutManager.perform()`); Swift and Kotlin only draw. A new content key must be added in `LiveWorkoutShared.swift` and `LiveWorkoutService.kt` too. Code that changes sets outside `LogSetCard` must bump `setsChangedOutside`, or the card on screen writes its old rows back.
 - `LiveWorkoutIntent` runs in the app's process, which iOS may start without a window and so without Dart. Such presses wait in `UserDefaults` until `LiveWorkout.attach()`.
+- Sets entered in "Log sets" on the exercise page are **loose** (`WorkoutManager.looseLogsOf`), apart from the active workout's own sets even for the same exercise. Code that goes over all running or timed sets must cover both maps.
 - Adding an exercise to a workout must not write `Exercises` rows. Register a `PendingCatalogEntry`; `finishWorkout` applies it only if the exercise was logged.
 - Widget tests that touch the DB: use `AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true))` and do DB work inside `tester.runAsync`, or `db.close()` hangs the test forever.
 - Migration steps must be safe to re-run. drift_sqflite runs `onUpgrade` without a transaction and writes `user_version` only after the whole open succeeds, so an interrupted first launch leaves new columns in place under the old version. A bare `addColumn` then throws on every launch and the DB never opens. Guard with `_hasColumn()`, and keep backfills from overwriting data (see the v13 step).

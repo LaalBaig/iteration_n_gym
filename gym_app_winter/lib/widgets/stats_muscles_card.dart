@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/app_segments.dart';
 import 'package:gym_app_winter/widgets/balance_chart.dart';
 import 'package:gym_app_winter/widgets/body_figure.dart';
-import 'package:gym_app_winter/widgets/bouncing_button.dart';
 
 enum _View { body, balance, time }
 
@@ -132,19 +132,9 @@ class _StatsMusclesCardState extends State<StatsMusclesCard> {
       if (widget.muscles.length > _few)
         Align(
           alignment: Alignment.centerLeft,
-          child: BouncingButton(
+          child: AppTextLink(
+            label: _showAll ? 'Show fewer' : 'Show all ${widget.muscles.length} muscles',
             onTap: () => setState(() => _showAll = !_showAll),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: AppSize.touch),
-              child: Align(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Text(
-                  _showAll ? 'Show fewer' : 'Show all ${widget.muscles.length} muscles',
-                  style: AppText.link.copyWith(color: p.purple),
-                ),
-              ),
-            ),
           ),
         ),
     ];

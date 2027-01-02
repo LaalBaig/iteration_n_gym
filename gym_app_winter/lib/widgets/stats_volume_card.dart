@@ -71,6 +71,25 @@ class _StatsVolumeCardState extends State<StatsVolumeCard> {
 
   @override
   Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        _buildCard(context),
+        // Over the card, so that all of its 44 points react.
+        Positioned(
+          top: 4,
+          right: 5,
+          child: AppIconButton(
+            icon: Icons.help_outline_rounded,
+            semanticLabel: 'What do these numbers mean?',
+            color: context.palette.secondary,
+            onTap: _explain,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final p = context.palette;
     final s = widget.summary;
     final most = widget.values.reduce(math.max);
@@ -80,31 +99,12 @@ class _StatsVolumeCardState extends State<StatsVolumeCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Volume · ${widget.range}',
-                  style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
-                ),
-              ),
-              // Touch area of 44 that does not push the row apart.
-              SizedBox(
-                width: 33,
-                height: 24,
-                child: OverflowBox(
-                  alignment: Alignment.centerLeft,
-                  maxWidth: AppSize.touch,
-                  maxHeight: AppSize.touch,
-                  child: AppIconButton(
-                    icon: Icons.help_outline_rounded,
-                    semanticLabel: 'What do these numbers mean?',
-                    color: p.secondary,
-                    onTap: _explain,
-                  ),
-                ),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.only(right: 32, bottom: 4),
+            child: Text(
+              'Volume · ${widget.range}',
+              style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
+            ),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,

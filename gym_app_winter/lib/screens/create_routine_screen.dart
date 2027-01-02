@@ -658,7 +658,6 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
             key: ValueKey(exercise.id),
             exerciseName: exercise.name,
             variant: variant,
-            showLogButton: false,
             showCheckmark: false, // Hides checkmark column for routine template definition
             headerTitle: exercise.name,
             isHighlighted: exercise.id == _newlyAddedExerciseId,

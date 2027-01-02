@@ -53,7 +53,6 @@ void main() {
             child: LogSetCard(
               exerciseName: name,
               variant: variant,
-              showLogButton: false,
               onAddSet: () {},
               onFinish: (_) {},
             ),
@@ -235,7 +234,6 @@ void main() {
           child: LogSetCard(
             exerciseName: name,
             headerTitle: name,
-            showLogButton: false,
             showCheckmark: false,
             initialSets: const [{'weight': 0, 'reps': 0}],
             onChanged: (_) {},

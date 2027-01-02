@@ -17,7 +17,7 @@ This project is a fitness tracking Flutter application. It allows users to track
 ## 📂 Directory Structure (`lib/`)
 
 ### 1. `main.dart`
-The entry point of the application. It initializes the app, configures responsive text scaling, handles theme switching via `SharedPreferences`, and sets up the `MaterialApp.router` using `go_router`. It wraps the app in a `Stack` to display the globally accessible `MinimizedWorkoutBar`, and defines `RestTimerTheme` as a `ThemeExtension` applied to both light and dark themes.
+The entry point of the application. It initializes the app, configures responsive text scaling, handles theme switching via `SharedPreferences`, and sets up the `MaterialApp.router` using `go_router`. It wraps the app in a `Stack` to display the globally accessible `MinimizedWorkoutBar`.
 
 ### 2. `database/`
 Handles all local persistence.
@@ -82,7 +82,7 @@ Top-level UI pages, one per route. Full list:
 - **`exercise_notes_screen.dart`**: `/exercise_notes/:exerciseName`, every note on one exercise, newest first (tiles open the workout).
 - **`workout_detail_screen.dart`**: One past workout; read-only view plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise?mode=routine`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
 - **`see_all_history_screen.dart`**: Full history for a specific exercise.
-- **`exercise_page.dart`**: Detail view for a specific exercise (charts, PRs, history).
+- **`exercise_page.dart`**: One exercise: best, last time, progress, earlier sessions, notes, and "Log sets".
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
 - **`create_routine_screen.dart`**: UI to build and save a new routine.
 - **`custom_exercise_screen.dart`**: Create a custom exercise, or edit one (route `extra`: the `Exercise` row; name, muscles and type; a type change warns first).
@@ -98,9 +98,7 @@ Reusable UI components. Organized by concern:
 - `pop_in.dart`: The small jump of a reward; still with "reduce motion".
 - `swipe_to_remove.dart`: Set row that slides left to show "Remove".
 - `wheel_sheets.dart`: Sheets with wheels: target / time of a timed set, start time of the workout.
-- `rest_timer_button.dart`: (exercise page) Interactive button for starting/stopping the rest timer.
 - `minimized_workout_bar.dart`: Floating bar shown when a workout is minimized.
-- `confirm_log.dart`: Dialog/prompt to confirm logging a set.
 - `discard_workout_dialog.dart`: Confirmation dialog for discarding an active workout.
 
 **Stats / Insights**
@@ -108,11 +106,12 @@ Reusable UI components. Organized by concern:
 - `stats_muscles_card.dart`: **Sets** per muscle (1 for the main muscle, 0.5 for the others): body, balance, over time.
 - `stats_exercises_card.dart`: Exercises by volume, or by heaviest set.
 - `body_figure.dart` (shapes in `constants/body_shapes.dart`), `balance_chart.dart`: the body picture and the radar.
-- `progress_chart.dart`: Line/bar chart for tracking progress over time.
+- `exercise_progress_card.dart`: Progress chart of the exercise page; its maths is in `utils/exercise_progress.dart`.
+- `log_sets_sheet.dart`: "Log sets" on the exercise page, around `LogSetCard(isLogSheet: true)`.
+- `rest_controls.dart`: `RestButton` and `RestPill`. `entry_row.dart`, `entry_list_page.dart`: rows of sessions and notes, and the pages that list them all.
 
 **Lists / Tiles**
 - `exercise_tile.dart`: Row widget for displaying a single exercise in a list.
-- `history_tile.dart`: Row widget for displaying a past workout in history.
 
 **Layout / Shared**
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
@@ -142,7 +141,7 @@ Manages visual identity.
 - **`export_service.dart`**: Builds CSV/JSON from workout history and hands it to the native share sheet.
 
 ### 12. `test/`
-- `workout_manager_test.dart`, `history_tile_test.dart`, `widget_test.dart` (bottom nav). Run with `flutter test`. Coverage is thin — see Known Issues in `PROJECT_STATE.md`.
+- `workout_manager_test.dart`, `widget_test.dart` (bottom nav). Run with `flutter test`. Coverage is thin — see Known Issues in `PROJECT_STATE.md`.
 
 ---
 
@@ -168,4 +167,4 @@ Routines are stored in the `Routines` and `RoutineExercises` tables. Users can c
 - **Altering the database schema:** Update table definitions in `database.dart`, then run `dart run build_runner build` to regenerate `database.g.dart`.
 - **Adding a new workout metric or rule:** Modify `workout_manager.dart` — it is the centralized brain for all active workout logic.
 - **Adding a stat:** Put the maths in `stats_utils.dart` (tested) and show it in one of the three Stats cards. Never add kg and seconds together.
-- **Styling new components:** Always use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension from `main.dart` to support dark/light mode seamlessly.
+- **Styling new components:** Always use `Theme.of(context).colorScheme` to support dark/light mode seamlessly.

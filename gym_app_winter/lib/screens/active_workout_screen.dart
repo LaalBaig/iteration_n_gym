@@ -10,6 +10,7 @@ import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
+import 'package:gym_app_winter/widgets/rest_controls.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
@@ -274,7 +275,6 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                   exerciseType: exercise.exerciseType,
                   category: exercise.category,
                 ),
-                showLogButton: false,
                 isHighlighted: exercise.id == _newExerciseId,
                 messageBottom: _messageBottom,
                 onAddSet: () {},
@@ -462,7 +462,7 @@ class _BottomBar extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Expanded(child: running != null ? _StopSet(step: running) : const _RestPill()),
+        Expanded(child: running != null ? _StopSet(step: running) : const RestPill()),
       ],
     );
   }
@@ -506,78 +506,6 @@ class _StopSet extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _RestPill extends StatelessWidget {
-  const _RestPill();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final rest = RestTimerNotifier();
-    Widget adjust(int seconds) => BouncingButton(
-          onTap: () => rest.adjust(seconds),
-          semanticLabel: '${seconds.abs()} seconds ${seconds < 0 ? 'less' : 'more'}',
-          child: SizedBox(
-            width: AppSize.touch,
-            height: AppSize.touch,
-            child: Center(
-              child: Text(
-                '${seconds < 0 ? '−' : '+'}${seconds.abs()}',
-                style: AppText.link.copyWith(fontWeight: FontWeight.w700, color: p.text),
-              ),
-            ),
-          ),
-        );
-    return Container(
-      height: AppSize.mainButton,
-      clipBehavior: Clip.antiAlias,
-      decoration: ShapeDecoration(color: p.raised, shape: const StadiumBorder()),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: (rest.remainingTime / rest.totalTime).clamp(0.0, 1.0),
-              heightFactor: 1,
-              child: ColoredBox(color: p.heat[1]),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.only(left: AppText.scaled(20), right: 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          formatClock(rest.remainingTime),
-                          style: AppText.section.copyWith(
-                            height: 24 / 20,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        Text('Rest', style: AppText.label.copyWith(fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                  ),
-                ),
-                adjust(-15),
-                adjust(15),
-                const SizedBox(width: 4),
-                AppButton(label: 'Skip', semanticLabel: 'Skip rest', kind: AppButtonKind.main, onTap: rest.cancel),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
