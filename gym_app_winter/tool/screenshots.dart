@@ -20,6 +20,7 @@ import 'package:gym_app_winter/navigation/popup_observer.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
 import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/screens/create_routine_screen.dart';
+import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
@@ -189,6 +190,85 @@ void main() {
     testWidgets('exercise large ${b.name}', (t) => page(t, 'large', 'Bench Press', textScale: 1.3));
     testWidgets('exercise running ${b.name}', (t) => page(t, 'running', 'Bench Press', size: phone, minimized: true));
     testWidgets('exercise sessions ${b.name}', (t) => page(t, 'sessions', '', home: const SeeAllHistoryScreen(exerciseName: 'Squat'), size: phone));
+  }
+
+  // Exercises tab, and the user's own exercise.
+  for (final b in Brightness.values) {
+    Future<void> tab(WidgetTester t, String name, {String? sql, String? type, List<Finder> taps = const [], bool bar = false, Size size = const Size(390, 844), double textScale = 1, Future<void> Function()? act}) async {
+      if (bar) running();
+      await shot(t, 'tab-$name-${b.name}', brightness: b, tab: 1, size: size, textScale: textScale,
+          prepare: (db) async {
+            if (sql != null) await db.customStatement(sql);
+          }, act: () async {
+        if (type != null) await t.enterText(find.byType(TextField).first, type);
+        t.testTextInput.hide();
+        await t.pump();
+        for (final tap in taps) {
+          await t.tap(tap.first);
+          await t.pump(const Duration(milliseconds: 500));
+          await t.pump(const Duration(milliseconds: 500));
+        }
+        await act?.call();
+      });
+      if (bar) await t.runAsync(WorkoutManager().discardWorkout);
+    }
+
+    testWidgets('tab list ${b.name}', (t) => tab(t, 'list'));
+    testWidgets('tab legs ${b.name}', (t) => tab(t, 'legs', taps: [find.text('All muscles'), find.text('Legs')]));
+    testWidgets('tab search ${b.name}', (t) => tab(t, 'search', type: 'curl'));
+    testWidgets('tab none ${b.name}', (t) => tab(t, 'none', type: 'Zercher Squat'));
+    testWidgets('tab empty ${b.name}', (t) => tab(t, 'empty', sql: 'update exercises set is_deleted = 1, is_tracked = 0'));
+    testWidgets('tab bar ${b.name}', (t) => tab(t, 'bar', bar: true));
+    testWidgets('tab small ${b.name}', (t) => tab(t, 'small', size: const Size(320, 568)));
+    testWidgets('tab large ${b.name}', (t) => tab(t, 'large', textScale: 1.3));
+    testWidgets('tab swipe ${b.name}', (t) => tab(t, 'swipe', act: () async {
+          final finger = await t.startGesture(t.getCenter(find.text('Squat')));
+          for (var i = 0; i < 6; i++) {
+            await finger.moveBy(const Offset(-20, 0));
+            await t.pump(const Duration(milliseconds: 20));
+          }
+        }));
+
+    Future<void> own(WidgetTester t, String name, {bool edit = false, String initial = 'Zercher Squat', List<Finder> taps = const [], Size size = const Size(390, 844), double textScale = 1, String? sql, bool inWorkout = false}) async {
+      Exercise? mine;
+      rootBundle.clear();
+      await shot(t, 'own-$name-${b.name}', brightness: b, size: size, textScale: textScale,
+          prepare: (db) async {
+            if (sql != null) await db.customStatement(sql);
+            mine = (await db.select(db.exercises).get()).firstWhere((e) => e.name == 'My Cable Press');
+            if (inWorkout) {
+              WorkoutManager().startWorkout();
+              WorkoutManager().addExercise(model.Exercise(id: 'x', name: 'My Cable Press', category: 'Chest', lastLog: ''));
+            }
+          },
+          home: Builder(builder: (_) => CustomExerciseScreen(exercise: edit ? mine : null, initialName: initial)), act: () async {
+        for (final tap in taps) {
+          await t.ensureVisible(tap.first);
+          await t.pump(const Duration(milliseconds: 500));
+          await t.tap(tap.first);
+          await t.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+          await t.pump(const Duration(milliseconds: 500));
+          await t.pump(const Duration(milliseconds: 500));
+        }
+      });
+      if (inWorkout) await t.runAsync(WorkoutManager().discardWorkout);
+    }
+
+    final muscles = [
+      find.text('Main muscle'), find.text('Quads'), find.text('Also trains'), find.text('Glutes'), find.text('Core'),
+    ];
+    testWidgets('own new ${b.name}', (t) => own(t, 'new', initial: ''));
+    testWidgets('own full ${b.name}', (t) => own(t, 'full', size: const Size(390, 1100), taps: [...muscles, find.text('Done')]));
+    testWidgets('own edit ${b.name}', (t) => own(t, 'edit', edit: true, size: const Size(390, 1160), taps: [find.text('Main muscle'), find.text('Glutes')]));
+    testWidgets('own also ${b.name}', (t) => own(t, 'also', taps: muscles));
+    testWidgets('own main ${b.name}', (t) => own(t, 'main', taps: [find.text('Main muscle')]));
+    testWidgets('own deleted ${b.name}', (t) => own(t, 'deleted', initial: 'Squat',
+        sql: "update exercises set is_deleted = 1 where name = 'Squat'", taps: [find.text('Create exercise')]));
+    testWidgets('own type ${b.name}', (t) => own(t, 'type', edit: true, taps: [find.text('Main muscle'), find.text('Upper Chest'), find.text('Time'), find.text('Save changes')]));
+    testWidgets('own workout ${b.name}', (t) => own(t, 'workout', edit: true, inWorkout: true));
+    testWidgets('own small ${b.name}', (t) => own(t, 'small', edit: true, size: const Size(320, 568)));
+    testWidgets('own smallalso ${b.name}', (t) => own(t, 'smallalso', size: const Size(320, 568), taps: muscles));
+    testWidgets('own large ${b.name}', (t) => own(t, 'large', edit: true, textScale: 1.3));
   }
 
   // Routine, and the page to add exercises.
@@ -407,7 +487,7 @@ void main() {
         endTime: Value(now),
         bodyweightKg: const Value(78),
       ));
-      final rows = await db.getAllExercises();
+      final rows = await db.watchAllExercises().first;
       for (final MapEntry(key: name, value: sets) in exercises.entries) {
         for (final (i, (weight, reps, time)) in sets.indexed) {
           await db.insertExerciseLog(ExerciseLogsCompanion.insert(

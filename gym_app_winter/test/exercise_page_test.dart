@@ -174,16 +174,17 @@ void main() {
 
       await settle(tester, () => tester.tap(find.bySemanticsLabel('Edit exercise')));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Custom Exercise'), findsOneWidget);
-      expect(find.text('Time-based?'), findsOneWidget); // open, as it is timed
-      expect(find.text('Quads (main)'), findsOneWidget);
+      expect(find.text('Edit exercise'), findsOneWidget);
+      expect(find.textContaining('in your workout now'), findsOneWidget);
+      expect(find.bySemanticsLabel('Main muscle: Quads, change'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'Wall Squat Hold');
-      final calves = find.text('Calves');
-      await tester.ensureVisible(calves);
+      tester.testTextInput.hide();
+      await tester.tap(find.text('Also trains'));
       await tester.pumpAndSettle();
-      await tester.tap(calves);
-      await tester.pump();
+      await tester.tap(find.text('Calves'));
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
       await settle(tester, () => tester.tap(find.text('Save changes')));
       await tester.pumpAndSettle();
 
@@ -215,32 +216,40 @@ void main() {
     Future<void> openAndPickWeights() async {
       await settle(tester, () => tester.tap(find.bySemanticsLabel('Edit exercise')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('No'));
+      await tester.tap(find.text('Weight and reps'));
       await tester.pumpAndSettle();
       await settle(tester, () => tester.tap(find.text('Save changes')));
       await tester.pumpAndSettle();
     }
 
-    Future<Exercise> row() async => (await tester.runAsync(() => db.select(db.exercises).getSingle()))!;
+    Future<Exercise> row() async {
+      // The page reads on the fake clock. Until it is done, a read here waits for ever.
+      for (var i = 0; i < 5; i++) {
+        await settle(tester);
+      }
+      return (await tester.runAsync(() => db.select(db.exercises).getSingle()))!;
+    }
 
     manager.startWorkout();
     manager.addExercise(model.Exercise(id: 'r', name: 'Wall Sit', lastLog: '', category: 'Quads', trackingType: 'Time based'));
     await openAndPickWeights();
-    expect(find.textContaining('in the active workout'), findsOneWidget);
-    expect(find.textContaining('Change the type'), findsNothing);
+    // The choice did nothing, so there was nothing to ask.
+    expect(find.textContaining('Change to'), findsNothing);
+    expect((await row()).trackingType, 'Time based');
     manager.removeExercise('Wall Sit');
+    await openAndPickWeights();
 
-    // Cancel changes nothing and stays on the screen.
-    await settle(tester, () => tester.tap(find.text('Save changes')));
-    await tester.pumpAndSettle();
-    expect(find.text('Change the type to weights?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    // Keeping it changes nothing and stays on the screen.
+    expect(find.text('Change to weight and reps?'), findsOneWidget);
+    await settle(tester, () => tester.tap(find.text('Keep it as it was')));
     await tester.pumpAndSettle();
     expect((await row()).trackingType, 'Time based');
 
+    await tester.tap(find.text('Weight and reps'));
+    await tester.pump();
     await settle(tester, () => tester.tap(find.text('Save changes')));
     await tester.pumpAndSettle();
-    await settle(tester, () => tester.tap(find.text('Change type')));
+    await settle(tester, () => tester.tap(find.text('Change and save')));
     await tester.pumpAndSettle();
     await settle(tester);
 
@@ -272,16 +281,16 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final (name, message) in [
-      ('step up', 'already exists'),
-      ('Bench Press', 'already exists'), // in the catalog
-      ('Old Move', 'deleted exercise'),
+      ('step up', 'already in the app'),
+      ('Bench Press', 'already in the app'), // in the catalog
+      ('Old Move', 'in Recently deleted'),
       ('squat (barbell)', 'already used'),
       ('Zercher March', 'already used'),
     ]) {
       await tester.enterText(find.byType(TextField), name);
       await settle(tester, () => tester.tap(find.text('Save changes')));
       expect(find.textContaining(message), findsOneWidget, reason: name);
-      expect(find.text('Edit Custom Exercise'), findsOneWidget);
+      expect(find.text('Edit exercise'), findsOneWidget);
       ScaffoldMessenger.of(tester.element(find.byType(TextField))).removeCurrentSnackBar();
       await tester.pumpAndSettle();
     }

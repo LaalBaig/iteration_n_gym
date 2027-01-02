@@ -2,7 +2,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:gym_app_winter/constants/body_shapes.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
@@ -12,7 +11,7 @@ import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/exercise_progress.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
-import 'package:gym_app_winter/utils/stats_utils.dart' show bodyLevels;
+import 'package:gym_app_winter/utils/stats_utils.dart' show bodyLevelsOf;
 import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
@@ -69,7 +68,8 @@ class _ExercisePageState extends State<ExercisePage> {
 
   Future<void> _editExercise() async {
     final saved = await context.push<CatalogExercise>('/custom', extra: _exercise);
-    if (saved == null || !mounted) return;
+    if (!mounted) return;
+    if (saved == null) return _leaveIfDeleted();
     LogSetCardVariant variant(String category, String? tracking, String? type) =>
         variantFor(category: category, trackingType: tracking, exerciseType: type);
     final old = _exercise!;
@@ -82,6 +82,22 @@ class _ExercisePageState extends State<ExercisePage> {
       _logs = DatabaseService().db.watchLogsWithWorkoutForExercise(_name);
     });
     await _loadExercise();
+  }
+
+  /// "Delete exercise" on the edit page: there is nothing to come back to.
+  Future<void> _leaveIfDeleted() async {
+    final db = DatabaseService().db;
+    final id = _exercise!.id;
+    if (_exercise!.isDeleted) return;
+    final row = await (db.select(db.exercises)..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row != null && !row.isDeleted || !mounted) return;
+    showAppMessage(
+      context,
+      'Moved to Recently deleted',
+      bottom: BottomActionBar.heightOf(context),
+      onUndo: () => db.restoreExercise(id),
+    );
+    context.pop();
   }
 
   LogSetCardVariant _variantOf(List<ExerciseLogWithWorkout> logs) {
@@ -228,16 +244,12 @@ class _ExercisePageState extends State<ExercisePage> {
 
   /// No sets yet: what it trains, instead of empty numbers.
   Widget _buildNew(BuildContext context) {
-    final levels = bodyLevels({
-      for (final m in _muscles.skip(1)) m: 0.5,
-      if (_muscles.isNotEmpty) _muscles.first: 1,
-    });
-    final onBody = levels.keys.any((m) => levels[m]! > 0 && (bodyFront.containsKey(m) || bodyBack.containsKey(m)));
+    final levels = bodyLevelsOf(_muscles);
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: AppSize.section),
       child: Column(
         children: [
-          if (onBody) ...[
+          if (levels != null) ...[
             BodyFigure(levels: levels, semanticLabel: 'Body, front and back. Trains ${_muscles.join(', ')}.'),
             const SizedBox(height: AppSize.section),
           ],

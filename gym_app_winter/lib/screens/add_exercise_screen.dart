@@ -9,11 +9,11 @@ import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/exercise_choices.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
-import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/app_search_field.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:gym_app_winter/widgets/exercise_list_parts.dart';
 import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
 
 /// Where the exercises go.
@@ -34,7 +34,7 @@ enum PickFor {
 
 /// What [AddExerciseScreen] is opened with (the route's `extra`).
 class ExercisePick {
-  const ExercisePick(this.target, {this.taken = const {}, this.replaces});
+  const ExercisePick(this.target, {this.taken = const {}, this.replaces, this.query = '', this.group});
 
   final PickFor target;
 
@@ -43,6 +43,10 @@ class ExercisePick {
 
   /// The exercise to put another one in place of: one tap picks.
   final ({String name, String category})? replaces;
+
+  /// What to search for, and the muscle group to show, at the start.
+  final String query;
+  final String? group;
 }
 
 /// Choose one or more exercises, or make one. Pops a `List<CatalogExercise>`.
@@ -56,7 +60,7 @@ class AddExerciseScreen extends StatefulWidget {
 }
 
 class _AddExerciseScreenState extends State<AddExerciseScreen> {
-  final _search = TextEditingController();
+  late final _search = TextEditingController(text: widget.pick.query);
   final _scroll = ScrollController();
 
   /// Null until loaded.
@@ -70,7 +74,10 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
 
   /// In the order they were picked, which is the order they are added in.
   final List<CatalogExercise> _picked = [];
-  String? _group;
+  late String? _group = widget.pick.group;
+
+  /// Lower case names of deleted exercises: adding one asks what to do.
+  Set<String> _deleted = const {};
   bool _isAdding = false;
 
   PickFor get _target => widget.pick.target;
@@ -100,14 +107,18 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
     try {
       final all = await loadExerciseChoices(db);
       final recent = await db.recentExerciseNames();
-      final names = _target == PickFor.exercises
-          ? {for (final e in await db.select(db.exercises).get()) if (!e.isDeleted) e.name.toLowerCase()}
-          : _taken;
+      final rows = await db.select(db.exercises).get();
+      final active = {for (final e in rows) if (!e.isDeleted) e.name.toLowerCase()};
+      final names = _target == PickFor.exercises ? active : _taken;
+      final asks = _target == PickFor.exercises || _target == PickFor.workout;
       if (!mounted) return;
       setState(() {
         _all = all;
         _recent = recent;
         _taken = names;
+        _deleted = asks
+            ? {for (final e in rows) if (e.isDeleted) e.name.toLowerCase()}.difference(active)
+            : const {};
         // Deleted here meanwhile.
         _picked.removeWhere((e) => !all.any((a) => a.id == e.id));
       });
@@ -234,7 +245,10 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
   Future<void> _create([String name = '']) async {
     FocusScope.of(context).unfocus();
     final created = await context.push<CatalogExercise>(
-      name.isEmpty ? '/custom' : '/custom?name=${Uri.encodeQueryComponent(name)}',
+      Uri(path: '/custom', queryParameters: {
+        if (name.isNotEmpty) 'name': name,
+        if (_target == PickFor.workout) 'for': 'workout',
+      }).toString(),
     );
     if (created == null || !mounted) return;
     // It is stored by now. Alone it is what the user came for.
@@ -246,34 +260,6 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
     _search.clear();
     await _load();
     if (mounted) _message(_target == PickFor.exercises ? '${created.name} added' : '${created.name} created and selected');
-  }
-
-  Future<void> _chooseGroup(List<CatalogExercise> all) async {
-    FocusScope.of(context).unfocus();
-    final groups = groupExercises(all);
-    final choice = await showAppSheet<String>(
-      context,
-      title: 'Show',
-      children: (sheetContext) => [
-        Column(
-          children: [
-            for (final (name, count) in [
-              ('', all.length),
-              for (final MapEntry(:key, :value) in groups.entries) (key, value.length),
-            ])
-              _GroupRow(
-                name: name.isEmpty ? 'All muscles' : name,
-                count: count,
-                isSelected: name == (_group ?? ''),
-                onTap: () => Navigator.pop(sheetContext, name),
-              ),
-          ],
-        ),
-      ],
-    );
-    if (choice == null || !mounted) return;
-    setState(() => _group = choice.isEmpty ? null : choice);
-    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _showOwnOptions(CatalogExercise exercise) async {
@@ -416,20 +402,19 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
                 onChanged: () => setState(() {}),
               ),
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: AppTextLink(
-                  label: _group ?? 'All muscles',
-                  icon: Icons.keyboard_arrow_down_rounded,
-                  semanticLabel: 'Show: ${_group ?? 'All muscles'}',
-                  onTap: () => _chooseGroup(all ?? const []),
-                ),
+              MuscleGroupFilter(
+                exercises: all ?? const [],
+                group: _group,
+                onChanged: (group) {
+                  setState(() => _group = group);
+                  if (_scroll.hasClients) _scroll.jumpTo(0);
+                },
               ),
             ],
           ),
         ),
-        if (recent.isNotEmpty) ..._buildGroup(context, 'Used recently', recent),
-        for (final MapEntry(:key, :value) in groups.entries) ..._buildGroup(context, key, value),
+        if (recent.isNotEmpty) _buildGroup('Used recently', recent),
+        for (final MapEntry(:key, :value) in groups.entries) _buildGroup(key, value),
         if (all != null && groups.isEmpty) _buildNone(context, query),
         SliverToBoxAdapter(
           child: SizedBox(
@@ -440,32 +425,11 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
     );
   }
 
-  List<Widget> _buildGroup(BuildContext context, String name, List<CatalogExercise> exercises) {
-    final p = context.palette;
-    return [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(AppSize.margin, AppSize.margin, AppSize.margin, 12),
-        sliver: SliverToBoxAdapter(child: Semantics(header: true, child: Text(name, style: AppText.section))),
-      ),
-      SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSize.margin),
-        sliver: DecoratedSliver(
-          decoration: ShapeDecoration(
-            color: p.card,
-            shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.cardRadius)),
-          ),
-          sliver: SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 4),
-            sliver: SliverList.separated(
-              itemCount: exercises.length,
-              separatorBuilder: (context, _) => Container(height: 1, color: p.raised),
-              itemBuilder: (context, i) => _buildRow(context, exercises[i]),
-            ),
-          ),
-        ),
-      ),
-    ];
-  }
+  Widget _buildGroup(String name, List<CatalogExercise> exercises) => SliverCardSection(
+        title: name,
+        itemCount: exercises.length,
+        itemBuilder: (context, i) => _buildRow(context, exercises[i]),
+      );
 
   Widget _buildRow(BuildContext context, CatalogExercise exercise) {
     final p = context.palette;
@@ -473,7 +437,7 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
     final isTaken = _isTaken(exercise);
     final isPicked = _isPicked(exercise);
     final muscles = exercise.muscles.isEmpty ? exercise.category : exercise.muscles.join(', ');
-    final about = isTaken ? 'Already ${_target.place}' : '${isOwn ? 'Yours · ' : ''}$muscles';
+    final about = isTaken ? 'Already ${_target.place}' : '${_deleted.contains(exercise.name.toLowerCase()) ? 'Recently deleted · ' : ''}${isOwn ? 'Yours · ' : ''}$muscles';
     final box = AppText.scaled(36);
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 60),
@@ -547,72 +511,25 @@ class _AddExerciseScreenState extends State<AddExerciseScreen> {
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(AppSize.margin, 8, AppSize.margin, 0),
       sliver: SliverToBoxAdapter(
-        child: AppCard(
-          padding: const EdgeInsets.fromLTRB(AppSize.margin, AppSize.section, AppSize.margin, AppSize.margin),
-          child: Column(
-            children: [
-              Text(
-                query.isEmpty ? 'No exercises here' : 'No “$query” in ${_group ?? 'the list'}',
-                textAlign: TextAlign.center,
-                style: AppText.section,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Make it your own exercise. You choose its muscles and how you log it.',
-                textAlign: TextAlign.center,
-                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
-              ),
-              const SizedBox(height: AppSize.margin),
-              if (_group != null && query.isNotEmpty) ...[
-                AppButton(
-                  label: 'Search all muscles',
-                  expand: true,
-                  height: AppSize.mainButton,
-                  onTap: () => setState(() => _group = null),
-                ),
-                const SizedBox(height: 8),
-              ],
+        child: EmptyCard(
+          title: query.isEmpty ? 'No exercises here' : 'No “$query” in ${_group ?? 'the list'}',
+          text: 'Make it your own exercise. You choose its muscles and how you log it.',
+          buttons: [
+            if (_group != null && query.isNotEmpty)
               AppButton(
-                label: query.isEmpty ? 'Create an exercise' : 'Create “$query”',
-                kind: isMain ? AppButtonKind.main : AppButtonKind.raised,
+                label: 'Search all muscles',
                 expand: true,
                 height: AppSize.mainButton,
-                onTap: () => _create(query),
+                onTap: () => setState(() => _group = null),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GroupRow extends StatelessWidget {
-  const _GroupRow({required this.name, required this.count, required this.isSelected, required this.onTap});
-
-  final String name;
-  final int count;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Semantics(
-      selected: isSelected,
-      child: BouncingButton(
-        onTap: onTap,
-        semanticLabel: '$name, $count exercises',
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 52),
-          child: Row(
-            children: [
-              Expanded(child: Text(name, style: AppText.row)),
-              Text('$count', style: AppText.secondary.copyWith(color: p.secondary)),
-              const SizedBox(width: 8),
-              SizedBox(width: 20, child: isSelected ? Icon(Icons.check_rounded, size: 20, color: p.purple) : null),
-            ],
-          ),
+            AppButton(
+              label: query.isEmpty ? 'Create an exercise' : 'Create “$query”',
+              kind: isMain ? AppButtonKind.main : AppButtonKind.raised,
+              expand: true,
+              height: AppSize.mainButton,
+              onTap: () => _create(query),
+            ),
+          ],
         ),
       ),
     );

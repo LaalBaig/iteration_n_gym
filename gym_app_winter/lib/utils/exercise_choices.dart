@@ -44,6 +44,38 @@ Future<List<CatalogExercise>> loadExerciseChoices(AppDatabase db) async {
   ];
 }
 
+/// When an exercise was last done, as the Exercises tab groups its list.
+enum LastUse {
+  week('Last 7 days'),
+  month('Last 4 weeks'),
+  earlier('Earlier'),
+  never('Not done yet');
+
+  const LastUse(this.label);
+  final String label;
+
+  static LastUse of(DateTime? last, DateTime now) {
+    if (last == null) return never;
+    final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(last.year, last.month, last.day)).inDays;
+    return days < 7 ? week : (days < 28 ? month : earlier);
+  }
+}
+
+/// [listed] by [LastUse], the last used first; those not done yet by name.
+/// Empty groups are left out.
+Map<LastUse, List<ListedExercise>> groupByLastUse(Iterable<ListedExercise> listed, DateTime now) {
+  final sorted = listed.toList()
+    ..sort((a, b) {
+      final byDate = (b.last ?? DateTime(0)).compareTo(a.last ?? DateTime(0));
+      return byDate != 0 ? byDate : a.exercise.name.toLowerCase().compareTo(b.exercise.name.toLowerCase());
+    });
+  final groups = <LastUse, List<ListedExercise>>{};
+  for (final e in sorted) {
+    (groups[LastUse.of(e.last, now)] ??= []).add(e);
+  }
+  return groups;
+}
+
 /// The muscle group to list an exercise under. The category of a user's own
 /// exercise is its main muscle ("Lats"), which belongs to a group ("Back").
 String exerciseGroup(CatalogExercise exercise) {

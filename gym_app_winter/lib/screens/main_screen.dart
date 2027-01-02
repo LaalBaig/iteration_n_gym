@@ -66,8 +66,8 @@ class _MainScreenState extends State<MainScreen> {
               children: _tabs,
             ),
             // The Workout and Stats tabs have their own, behind the start
-            // button. The Exercises tab still has a fixed button there.
-            if (_selectedIndex > 2 && !isKeyboardOpen)
+            // button.
+            if (_selectedIndex.isOdd && !isKeyboardOpen)
               Positioned(
                 left: 0,
                 right: 0,

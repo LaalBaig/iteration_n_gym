@@ -58,7 +58,7 @@ Handles all routing logic.
 | `/save_workout` | `SaveWorkoutScreen` |
 | `/create_routine` | `CreateRoutineScreen` |
 | `/explore_routines` | `ExploreRoutinesScreen` |
-| `/custom` | `CustomExerciseScreen` |
+| `/custom` | `CustomExerciseScreen` (`extra`: exercise to edit; `?name=`; `?for=workout`: removed again if the workout ends without it) |
 | `/recently_deleted` | `RecentlyDeletedScreen` |
 | `/exercise_page/:exerciseName` | `ExercisePage` |
 | `/see_all_history/:exerciseName` | `SeeAllHistoryScreen` |
@@ -71,7 +71,7 @@ Top-level UI pages, one per route. Full list:
 - **`onboarding_screen.dart`**: 3-step first-launch flow (name → bodyweight → welcome).
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
 - **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.
-- **`exercises_tab_landing.dart`**: The Exercises tab — browseable exercise catalog.
+- **`exercises_tab_landing.dart`**: The Exercises tab: the user's exercises by last use, with search, muscle filter and swipe to delete.
 - **`stats_tab.dart`**: Stats tab — one rolling period (7 days, 4 weeks, 12 months, all time) drives its three cards. Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
 - **`active_workout_screen.dart`**: The live workout session view: header with the running time, all exercise cards, and a bottom bar that follows the moment (exercises + rest, running rest, running timed set).
@@ -112,26 +112,21 @@ Reusable UI components. Organized by concern:
 - `rest_controls.dart`: `RestButton` and `RestPill`. `entry_row.dart`, `entry_list_page.dart`: rows of sessions and notes, and the pages that list them all.
 
 **Lists / Tiles**
-- `exercise_tile.dart`: Row widget for displaying a single exercise in a list.
 
 **Layout / Shared**
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
 - `app_button.dart`, `app_card.dart`, `app_sheet.dart`: shared parts of the new design (buttons, cards, list cards, bottom sheets, Undo message).
-- `app_search_field.dart` (History, Add exercises), `app_reorder_list.dart` (order by handles, in a sheet).
+- `exercise_list_parts.dart` (muscle filter, list section, empty card), `app_name_field.dart` (name of a routine or exercise), `app_search_field.dart` (History, Add exercises, Exercises tab), `app_reorder_list.dart` (order by handles, in a sheet).
 - `app_segments.dart` (switch between views), `start_workout_dock.dart` ("Start workout" above the tab bar; Workout tab and empty Stats tab).
 - `home_history_tile.dart`, `training_heatmap.dart`: Home top: 9 weeks of training, the weekly streak (`utils/streak_utils.dart`) and the records this month.
 - `bouncing_button.dart`: Button with a bounce animation.
-- `search_bar.dart`: Search input widget used in exercise browsing.
-- `empty_exercise_screen.dart`: Empty state UI when no exercises are found.
-- `not_found.dart`: 404/not-found fallback widget.
 
 ### 9. `theme/` & `palette/` & `constants/`
 Manages visual identity.
 - **`theme/`**: `app_palette.dart` (colours, `context.palette`), `app_text.dart` (text styles, distances), `app_theme.dart` (the Material theme made from them). DM Sans is in `assets/fonts/`.
 - **`palette/color_scheme.dart`**: Defines standard hex codes and color palettes.
 - **`constants/muscles.dart`**: `muscleRegions` and `allMuscles`, the one list of muscles (picker, catalog test, row order in Stats).
-- **`constants/spacing.dart`**: Constants for padding and margins for consistent UI density.
 
 ### 10. `utils/`
 - **`responsive_helper.dart`**: Scales sizes against a 390×844 design base (`w()`, `h()`, `sp()`). Safe to call before `init()` — returns values unscaled, which keeps widget tests working.

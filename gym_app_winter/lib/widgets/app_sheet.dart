@@ -86,6 +86,31 @@ Future<bool> showAppQuestion(
     ) ??
     false;
 
+enum LeaveChoice { save, keepEditing, discard }
+
+/// Before unsaved changes are lost. Null when the sheet is only closed.
+Future<LeaveChoice?> askToLeave(BuildContext context, {required String title, required String save}) =>
+    showAppSheet<LeaveChoice>(
+      context,
+      title: title,
+      text: 'If you leave without saving, your changes are lost.',
+      children: (sheetContext) => [
+        for (final (label, choice) in [
+          (save, LeaveChoice.save),
+          ('Keep editing', LeaveChoice.keepEditing),
+          ('Discard', LeaveChoice.discard),
+        ])
+          AppButton(
+            label: label,
+            kind: choice == LeaveChoice.save ? AppButtonKind.main : AppButtonKind.raised,
+            danger: choice == LeaveChoice.discard,
+            expand: true,
+            height: AppSize.mainButton,
+            onTap: () => Navigator.pop(sheetContext, choice),
+          ),
+      ],
+    );
+
 /// A choice in a sheet's list: icon, then text.
 class AppSheetRow extends StatelessWidget {
   const AppSheetRow({super.key, required this.icon, required this.label, required this.onTap, this.danger = false});

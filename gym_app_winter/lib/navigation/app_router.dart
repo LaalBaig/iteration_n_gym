@@ -103,6 +103,7 @@ class AppRouter {
         builder: (context, state) => CustomExerciseScreen(
           exercise: state.extra as Exercise?,
           initialName: state.uri.queryParameters['name'] ?? '',
+          isForWorkout: state.uri.queryParameters['for'] == 'workout',
         ),
       ),
       GoRoute(

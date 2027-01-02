@@ -308,18 +308,37 @@ class AppDatabase extends _$AppDatabase {
     ));
   }
 
+  /// The exercises in the user's list, each with its muscles and the start of
+  /// the last workout it was in. In no order.
+  Stream<List<ListedExercise>> watchListedExercises() {
+    final last = workouts.startTime.max();
+    final query = select(exercises).join([
+      leftOuterJoin(exerciseLogs, exerciseLogs.exerciseId.equalsExp(exercises.id), useColumns: false),
+      leftOuterJoin(workouts, workouts.id.equalsExp(exerciseLogs.workoutId), useColumns: false),
+      // Only so that a change of muscles is seen.
+      leftOuterJoin(exerciseMuscleGroups, exerciseMuscleGroups.exerciseId.equalsExp(exercises.id), useColumns: false),
+    ])
+      ..addColumns([last])
+      ..where(exercises.isDeleted.equals(false) & exercises.isTracked.equals(true))
+      ..groupBy([exercises.id]);
+    return query.watch().asyncMap((rows) async {
+      final muscles = await _musclesByExerciseId();
+      return [
+        for (final row in rows)
+          (
+            exercise: row.readTable(exercises),
+            muscles: muscles[row.readTable(exercises).id] ?? const [],
+            last: row.read(last),
+          ),
+      ];
+    });
+  }
+
   Stream<List<Exercise>> watchAllExercises() {
     final query = select(exercises)..where((t) {
       return t.isDeleted.equals(false) & t.isTracked.equals(true);
     });
     return query.watch();
-  }
-
-  Future<List<Exercise>> getAllExercises() {
-    final query = select(exercises)..where((t) {
-      return t.isDeleted.equals(false) & t.isTracked.equals(true);
-    });
-    return query.get();
   }
 
   Stream<List<Exercise>> watchRecentlyDeletedExercises() {
@@ -1095,6 +1114,9 @@ class LogWithWorkoutAndExercise {
     this.muscles = const [],
   });
 }
+
+/// See [AppDatabase.watchListedExercises].
+typedef ListedExercise = ({Exercise exercise, List<String> muscles, DateTime? last});
 
 /// Exercises the user made, as opposed to ones from the catalog.
 bool isCustomExerciseId(String id) => id.startsWith('custom_');

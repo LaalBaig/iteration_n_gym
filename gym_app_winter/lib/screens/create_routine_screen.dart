@@ -8,19 +8,17 @@ import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
 import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
-import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
-import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_name_field.dart';
 import 'package:gym_app_winter/widgets/app_reorder_list.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/exercise_list_parts.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
 import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
 import 'package:intl/intl.dart';
-
-enum _LeaveChoice { save, keepEditing, discard }
 
 /// One exercise of the routine, with its planned sets.
 class _Planned {
@@ -286,29 +284,14 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
   Future<void> _askToLeave() async {
     if (_isSaving) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    final choice = await showAppSheet<_LeaveChoice>(
+    final choice = await askToLeave(
       context,
       title: _isEditing ? 'Save your changes?' : 'Save this routine?',
-      text: 'If you leave without saving, your changes are lost.',
-      children: (sheetContext) => [
-        for (final (label, choice) in const [
-          ('Save routine', _LeaveChoice.save),
-          ('Keep editing', _LeaveChoice.keepEditing),
-          ('Discard', _LeaveChoice.discard),
-        ])
-          AppButton(
-            label: label,
-            kind: choice == _LeaveChoice.save ? AppButtonKind.main : AppButtonKind.raised,
-            danger: choice == _LeaveChoice.discard,
-            expand: true,
-            height: AppSize.mainButton,
-            onTap: () => Navigator.pop(sheetContext, choice),
-          ),
-      ],
+      save: 'Save routine',
     );
     if (!mounted) return;
-    if (choice == _LeaveChoice.discard) Navigator.of(context).pop();
-    if (choice == _LeaveChoice.save) await _save();
+    if (choice == LeaveChoice.discard) Navigator.of(context).pop();
+    if (choice == LeaveChoice.save) await _save();
   }
 
   // ---------------------------------------------------------------- drawing
@@ -341,10 +324,13 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
                   child: Text(_isEditing ? 'Edit routine' : 'New routine', style: AppText.pageTitle),
                 ),
                 const SizedBox(height: AppSize.margin),
-                _buildName(context),
+                AppNameField(controller: _name, focusNode: _nameFocus, hint: 'Routine name'),
                 const SizedBox(height: AppSize.margin),
                 if (isEmpty)
-                  _buildEmpty(context)
+                  const EmptyCard(
+                    title: 'No exercises yet',
+                    text: 'A routine is a plan that you can start again and again. Add the exercises, set your targets, and save.',
+                  )
                 else ...[
                   for (final exercise in _exercises) _buildExercise(context, exercise),
                   AppButton(
@@ -360,44 +346,6 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
             ),
           );
         },
-      );
-
-  Widget _buildName(BuildContext context) {
-    final p = context.palette;
-    return TextField(
-      controller: _name,
-      focusNode: _nameFocus,
-      textCapitalization: TextCapitalization.sentences,
-      textInputAction: TextInputAction.done,
-      cursorColor: p.purple,
-      style: AppText.section.copyWith(color: p.text),
-      decoration: InputDecoration(
-        hintText: 'Routine name',
-        hintStyle: AppText.section.copyWith(color: p.secondary),
-        filled: true,
-        fillColor: p.card,
-        contentPadding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 15),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSize.fieldRadius),
-          borderSide: BorderSide.none,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmpty(BuildContext context) => AppCard(
-        padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: AppSize.section),
-        child: Column(
-          children: [
-            Text('No exercises yet', style: AppText.section),
-            const SizedBox(height: 8),
-            Text(
-              'A routine is a plan that you can start again and again. Add the exercises, set your targets, and save.',
-              textAlign: TextAlign.center,
-              style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
-            ),
-          ],
-        ),
       );
 
   Widget _buildExercise(BuildContext context, _Planned planned) {

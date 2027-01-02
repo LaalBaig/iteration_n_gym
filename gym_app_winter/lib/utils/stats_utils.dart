@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:gym_app_winter/constants/body_shapes.dart';
 import 'package:gym_app_winter/constants/muscles.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
@@ -220,6 +221,15 @@ Map<String, int> bodyLevels(Map<String, double> setsByMuscle) {
   });
   final most = sets.values.fold(0.0, (a, b) => a > b ? a : b);
   return sets.map((m, n) => MapEntry(m, setsLevel(n, most)));
+}
+
+/// The same for what one exercise trains, the main muscle first. Null when
+/// none of [muscles] has a shape on the body ("Cardio").
+Map<String, int>? bodyLevelsOf(List<String> muscles) {
+  final levels = bodyLevels({for (final m in muscles.skip(1)) m: 0.5, if (muscles.isNotEmpty) muscles.first: 1});
+  return levels.entries.any((e) => e.value > 0 && (bodyFront.containsKey(e.key) || bodyBack.containsKey(e.key)))
+      ? levels
+      : null;
 }
 
 class HeaviestSet {

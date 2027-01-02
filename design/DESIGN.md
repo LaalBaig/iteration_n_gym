@@ -22,7 +22,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Exercise page (FT-30) | **Built.** Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | History, and one past workout (view, edit, delete) | **Built.** Agreed | `N18`, `N19` |
 | Routine (new, edit), and add exercises | **Built.** Agreed | `N20`, `N21` |
-| Exercises tab, and your own exercise (new, edit) | Agreed | `N22`, `N23` |
+| Exercises tab, and your own exercise (new, edit) | **Built.** Agreed | `N22`, `N23` |
 | Recently deleted, and Profile | Agreed | `N25`, `N26` |
 | Explore routines, export, onboarding | Agreed | `N27`, `N28`, `N29` |
 
@@ -106,6 +106,10 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Add exercises, create:** with nothing selected, the new exercise is added at once. With a selection, it joins the selection.
 - **Add exercises, nothing found in one muscle group:** the page also offers to search all muscles.
 - **Replace** starts with the muscle group of the old exercise.
+- **Exercises tab, delete:** the red "Delete" appears while you swipe, and a full swipe deletes, as with routines on the Workout tab. The drawing stops half way and waits for a tap.
+- **Exercises tab, after adding:** the search and the muscle filter are cleared, so the new exercise is in view.
+- **Your own exercise, "Bring it back":** only when you make a new one. On the edit page it would throw your changes away, so there the text says where to find the deleted one.
+- **Your own exercise, delete:** closes the exercise page too. The message with Undo shows on the page below.
 
 ## Proposed, not confirmed
 
