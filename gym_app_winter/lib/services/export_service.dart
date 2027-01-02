@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:csv/csv.dart';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -30,17 +32,30 @@ class ExportService {
     String? exerciseName,
   ) {
     final filtered = exerciseName == null
-        ? logs
+        ? logs.toList()
         : logs.where((l) => l.log.exerciseName == exerciseName).toList();
-    filtered.sort((a, b) {
-      final byDate = a.workout.startTime.compareTo(b.workout.startTime);
-      if (byDate != 0) return byDate;
-      return a.log.setNumber.compareTo(b.log.setNumber);
-    });
-    return filtered;
+    // Each exercise's sets together, in the order the exercises were done.
+    final order = <(String, String), int>{};
+    for (final l in filtered) {
+      order.update((l.workout.id, l.log.exerciseName), (id) => min(id, l.log.id), ifAbsent: () => l.log.id);
+    }
+    int place(LogWithWorkoutAndExercise l) => order[(l.workout.id, l.log.exerciseName)]!;
+    return filtered
+      ..sort((a, b) {
+        for (final by in [
+          a.workout.startTime.compareTo(b.workout.startTime),
+          a.workout.id.compareTo(b.workout.id),
+          place(a).compareTo(place(b)),
+          a.log.setNumber.compareTo(b.log.setNumber),
+        ]) {
+          if (by != 0) return by;
+        }
+        return a.log.id.compareTo(b.log.id);
+      });
   }
 
-  static String _buildCsv(List<LogWithWorkoutAndExercise> logs, String? exerciseName) {
+  @visibleForTesting
+  static String buildCsv(List<LogWithWorkoutAndExercise> logs, String? exerciseName) {
     final rows = _filterAndSort(logs, exerciseName);
     final dateFmt = DateFormat('yyyy-MM-dd');
     final timeFmt = DateFormat('HH:mm');
@@ -64,7 +79,8 @@ class ExportService {
     return Csv().encode(data);
   }
 
-  static String _buildJson(List<LogWithWorkoutAndExercise> logs, String? exerciseName) {
+  @visibleForTesting
+  static String buildJson(List<LogWithWorkoutAndExercise> logs, String? exerciseName) {
     final rows = _filterAndSort(logs, exerciseName);
 
     final workoutMap = <String, Map<String, dynamic>>{};
@@ -113,8 +129,8 @@ class ExportService {
     String? exerciseName,
   }) async {
     final content = format == ExportFormat.csv
-        ? _buildCsv(logs, exerciseName)
-        : _buildJson(logs, exerciseName);
+        ? buildCsv(logs, exerciseName)
+        : buildJson(logs, exerciseName);
 
     final ext = format == ExportFormat.csv ? 'csv' : 'json';
     final scopeLabel = exerciseName == null

@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/constants/muscles.dart';
 import 'package:gym_app_winter/database/database.dart';
@@ -437,7 +437,12 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
                 AppListCard(
                   children: [
                     for (final MapEntry(key: type, value: (title, text)) in _types.entries)
-                      _buildType(context, type, title, text),
+                      AppChoiceRow(
+                        title: title,
+                        text: text,
+                        isSelected: type == _type,
+                        onTap: _isInWorkout ? null : () => setState(() => _type = type),
+                      ),
                   ],
                 ),
                 if (_isInWorkout) ...[
@@ -475,46 +480,6 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
           );
         },
       );
-
-  Widget _buildType(BuildContext context, LogSetCardVariant type, String title, String text) {
-    final p = context.palette;
-    final isSelected = type == _type;
-    final isLocked = _isInWorkout;
-    final row = Container(
-      constraints: const BoxConstraints(minHeight: 60),
-      padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: AppText.row.copyWith(color: isLocked && !isSelected ? p.secondary : p.text)),
-                Text(text, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          SizedBox(width: 20, child: isSelected ? Icon(Icons.check_rounded, size: 20, color: p.purple) : null),
-        ],
-      ),
-    );
-    return Semantics(
-      selected: isSelected,
-      // Not a disabled button: that would be too dim to read.
-      child: isLocked
-          ? row
-          : BouncingButton(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _type = type);
-              },
-              semanticLabel: '$title. $text',
-              child: row,
-            ),
-    );
-  }
 
   Widget _buildMuscles(BuildContext context) {
     final p = context.palette;

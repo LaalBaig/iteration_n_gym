@@ -63,7 +63,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await type(tester, typed);
       expect(find.text(typed), findsOneWidget);
-      await tapAndSave(tester, "Let's go");
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tapAndSave(tester, 'Continue'); // the weekly goal
       expect(Bodyweight.kg.value, 78.5);
       await teardown(tester);
     });

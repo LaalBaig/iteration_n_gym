@@ -13,6 +13,7 @@ import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/pop_in.dart';
+import 'package:gym_app_winter/widgets/week_card.dart';
 import 'package:gym_app_winter/widgets/workout_parts.dart';
 import 'package:intl/intl.dart';
 
@@ -94,7 +95,7 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
         style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
       ),
       if (records.isNotEmpty) ...[const SizedBox(height: 16), _Records(records)],
-      if (week != null) ...[const SizedBox(height: 16), _Week(week)],
+      if (week != null) ...[const SizedBox(height: 16), WeekCard(week)],
       if (better.isNotEmpty) ...[
         const SizedBox(height: 16),
         _ListedCard(
@@ -122,30 +123,6 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) => Container(height: 1, color: context.palette.raised);
 }
 
-/// A number of 56 with a few words beside it.
-class _BigNumber extends StatelessWidget {
-  const _BigNumber(this.number, this.label);
-
-  final String number;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text.rich(
-          TextSpan(
-            text: number,
-            style: AppText.largeNumber,
-            children: [
-              if (label.isNotEmpty)
-                TextSpan(text: ' $label', style: AppText.section.copyWith(fontWeight: FontWeight.w600, letterSpacing: 0)),
-            ],
-          ),
-        ),
-      );
-}
-
 class _Records extends StatelessWidget {
   const _Records(this.records);
 
@@ -164,7 +141,7 @@ class _Records extends StatelessWidget {
                   children: [
                     Text(e.name, style: AppText.row),
                     const SizedBox(height: 4),
-                    _BigNumber(e.record!.value, e.record!.unit),
+                    BigNumber(e.record!.value, e.record!.unit),
                     const SizedBox(height: 4),
                     Text(e.record!.text, style: AppText.link.copyWith(color: context.palette.gold)),
                   ],
@@ -174,90 +151,6 @@ class _Records extends StatelessWidget {
           ],
         ),
       );
-}
-
-class _Week extends StatelessWidget {
-  const _Week(this.week);
-
-  final SummaryWeek week;
-
-  static const _names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final quiet = AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary);
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Expanded(child: Semantics(header: true, child: Text('This week', style: AppText.section))),
-              Text(
-                week.days > week.goal ? '${week.days} days' : '${week.days} of ${week.goal} ${week.goal == 1 ? 'day' : 'days'}',
-                style: quiet,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final (i, name) in _names.indexed)
-                Semantics(
-                  label: '$name, ${week.trained[i] ? 'trained' : 'not trained'}',
-                  excludeSemantics: true,
-                  child: Column(
-                    children: [
-                      Text(
-                        name[0],
-                        style: AppText.label.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: i == week.today ? p.text : p.secondary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      _buildDay(context, i),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          if (week.streak > 0) ...[
-            const SizedBox(height: 16),
-            _BigNumber('${week.streak}', 'week streak'),
-          ],
-          if (week.title != null) ...[
-            const SizedBox(height: 16),
-            Text(week.title!, style: AppText.button),
-          ],
-          if (week.text != null) ...[
-            SizedBox(height: week.streak > 0 || week.title != null ? 4 : 12),
-            Text(week.text!, style: quiet),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDay(BuildContext context, int i) {
-    final p = context.palette;
-    final size = AppText.scaled(36);
-    final trained = week.trained[i];
-    final day = Container(
-      width: size,
-      height: size,
-      decoration: ShapeDecoration(
-        color: trained ? p.purple : p.field,
-        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
-      ),
-      child: trained ? Icon(Icons.check_rounded, size: 20, color: p.onPurple) : null,
-    );
-    return trained && i == week.today ? PopIn(delay: const Duration(milliseconds: 300), child: day) : day;
-  }
 }
 
 /// A card with [rows] below its [header], and lines between them.

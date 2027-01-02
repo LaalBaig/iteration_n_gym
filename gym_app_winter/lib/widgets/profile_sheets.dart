@@ -273,31 +273,7 @@ class _GoalFormState extends State<_GoalForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            for (var n = 1; n <= 7; n++)
-              Expanded(
-                child: Semantics(
-                  selected: n == _goal,
-                  child: BouncingButton(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _goal = n);
-                    },
-                    semanticLabel: '${formatDays(n)} a week',
-                    child: Container(
-                      height: AppSize.touch,
-                      // Round where there is room for 44, smaller on a small phone.
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(color: n == _goal ? p.purple : p.raised, shape: BoxShape.circle),
-                      alignment: Alignment.center,
-                      child: Text('$n', style: AppText.button.copyWith(color: n == _goal ? p.onPurple : p.text)),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+        WeeklyGoalPicker(goal: _goal, onChanged: (n) => setState(() => _goal = n), color: p.raised),
         const SizedBox(height: AppSize.margin),
         Semantics(
           liveRegion: true,
@@ -313,6 +289,45 @@ class _GoalFormState extends State<_GoalForm> {
         ),
         const SizedBox(height: AppSize.section),
         _saveButton(_save),
+      ],
+    );
+  }
+}
+
+/// Seven circles, 1 to 7 days. [color] is that of the days not chosen.
+class WeeklyGoalPicker extends StatelessWidget {
+  const WeeklyGoalPicker({super.key, required this.goal, required this.onChanged, required this.color});
+
+  final int goal;
+  final ValueChanged<int> onChanged;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(
+      children: [
+        for (var n = 1; n <= 7; n++)
+          Expanded(
+            child: Semantics(
+              selected: n == goal,
+              child: BouncingButton(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onChanged(n);
+                },
+                semanticLabel: '${formatDays(n)} a week',
+                child: Container(
+                  height: AppSize.touch,
+                  // Round where there is room for 44, smaller on a small phone.
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(color: n == goal ? p.purple : color, shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: Text('$n', style: AppText.button.copyWith(color: n == goal ? p.onPurple : p.text)),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

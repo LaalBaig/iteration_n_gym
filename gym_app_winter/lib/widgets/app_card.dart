@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
@@ -106,6 +107,56 @@ class AppValueRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// One of a few choices, with a tick at the chosen one. Without [onTap] the
+/// choice is fixed for now.
+class AppChoiceRow extends StatelessWidget {
+  const AppChoiceRow({super.key, required this.title, required this.text, required this.isSelected, required this.onTap});
+
+  final String title;
+  final String text;
+  final bool isSelected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppText.row.copyWith(color: onTap == null && !isSelected ? p.secondary : p.text)),
+                Text(text, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(width: 20, child: isSelected ? Icon(Icons.check_rounded, size: 20, color: p.purple) : null),
+        ],
+      ),
+    );
+    return Semantics(
+      selected: isSelected,
+      // Not a disabled button: that would be too dim to read.
+      child: onTap == null
+          ? row
+          : BouncingButton(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onTap!();
+              },
+              semanticLabel: '$title. $text',
+              child: row,
+            ),
     );
   }
 }

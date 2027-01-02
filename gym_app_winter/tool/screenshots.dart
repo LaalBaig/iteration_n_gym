@@ -22,7 +22,10 @@ import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/screens/create_routine_screen.dart';
 import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
+import 'package:gym_app_winter/screens/explore_routines_screen.dart';
+import 'package:gym_app_winter/screens/export_history_screen.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
+import 'package:gym_app_winter/screens/onboarding_screen.dart';
 import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
 import 'package:gym_app_winter/screens/see_all_history_screen.dart';
@@ -230,6 +233,25 @@ void main() {
     testWidgets('me clear ${b.name}', (t) => me(t, 'clear', taps: [find.text('Clear all history')]));
     testWidgets('me credits ${b.name}', (t) => me(t, 'credits', taps: [find.text('Credits and licences')]));
     testWidgets('me licences ${b.name}', (t) => me(t, 'licences', taps: [find.text('Credits and licences'), find.text('Software licences')]));
+
+    // Explore routines, export, and onboarding.
+    const noRoutines = 'delete from routines';
+    const explore = ExploreRoutinesScreen(), export = ExportHistoryScreen(), first = OnboardingScreen();
+    for (final (name, size, scale) in [('', const Size(390, 844), 1.0), ('small', small, 1.0), ('large', const Size(390, 844), 1.15)]) {
+      testWidgets('last ${name}explore ${b.name}', (t) => me(t, '${name}explore', home: explore, sql: noRoutines, size: size, textScale: scale));
+      testWidgets('last ${name}routine ${b.name}', (t) => me(t, '${name}routine', home: explore, sql: noRoutines, size: size, textScale: scale, taps: [find.text('Full Body Beginner')]));
+      testWidgets('last ${name}export ${b.name}', (t) => me(t, '${name}export', home: export, size: size, textScale: scale));
+      testWidgets('last ${name}choose ${b.name}', (t) => me(t, '${name}choose', home: export, size: size, textScale: scale, taps: [find.text('One exercise')]));
+      testWidgets('last ${name}start ${b.name}', (t) => me(t, '${name}start', home: first, size: size, textScale: scale));
+      testWidgets('last ${name}kg ${b.name}', (t) => me(t, '${name}kg', home: first, size: size, textScale: scale, taps: [find.text('Skip')]));
+      testWidgets('last ${name}days ${b.name}', (t) => me(t, '${name}days', home: first, size: size, textScale: scale, taps: [find.text('Skip'), find.text('Skip')]));
+      testWidgets('last ${name}ready ${b.name}', (t) => me(t, '${name}ready', home: first, size: size, textScale: scale, taps: [find.text('Skip'), find.text('Skip'), find.text('Continue')]));
+    }
+    testWidgets('last added ${b.name}', (t) => me(t, 'added', home: explore, sql: noRoutines, taps: [find.text('Add all 3')]));
+    testWidgets('last baradded ${b.name}', (t) => me(t, 'baradded', home: explore, bar: true, sql: noRoutines, taps: [find.text('Add both')]));
+    testWidgets('last barexport ${b.name}', (t) => me(t, 'barexport', home: export, bar: true));
+    testWidgets('last one ${b.name}', (t) => me(t, 'one', home: export, taps: [find.text('One exercise'), find.text('Bench Press'), find.text('Data (JSON)')]));
+    testWidgets('last noexport ${b.name}', (t) => me(t, 'noexport', home: export, isNew: true));
     const gone = "update exercises set is_deleted = 1 where name in ('Deadlift', 'Plank', 'My Cable Press')";
     const deleted = RecentlyDeletedScreen();
     testWidgets('me deleted ${b.name}', (t) => me(t, 'deleted', home: deleted, sql: gone));

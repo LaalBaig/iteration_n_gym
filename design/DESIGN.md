@@ -24,7 +24,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Routine (new, edit), and add exercises | **Built.** Agreed | `N20`, `N21` |
 | Exercises tab, and your own exercise (new, edit) | **Built.** Agreed | `N22`, `N23` |
 | Recently deleted, and Profile | **Built.** Agreed | `N25`, `N26` |
-| Explore routines, export, onboarding | Agreed | `N27`, `N28`, `N29` |
+| Explore routines, export, onboarding | **Built.** Agreed | `N27`, `N28`, `N29` |
 
 ## Decided by the owner
 
@@ -115,6 +115,12 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Profile, privacy policy:** the row is hidden until the owner gives the address of the page.
 - **Profile, body weight:** an empty field with "Save" means no body weight. "0" shows "Type a weight above 0."
 - **Profile, weekly goal:** the seven circles are a little smaller on a 320-point phone, so that they fit in one row.
+- **Explore routines, "Added":** shows for a routine that is in your list now, also under its old name "(PPL)". If you change its name or most of its exercises, "Add" comes back.
+- **Export, one exercise:** the list also has deleted exercises, because their sets are in your history.
+- **Export, order in the file:** the sets of one exercise are together, in the order you did the exercises. Before, the sets of different exercises were mixed.
+- **Onboarding, small phone:** no icon, because the keyboard needs the room.
+- **Onboarding, saving:** everything is saved after the weekly goal. If you close the app before that, the questions start again.
+- **Start of the app:** the purple glow behind the icon is gone here too, to match onboarding.
 
 ## Proposed, not confirmed
 
@@ -181,7 +187,7 @@ Rules that repeat on every screen are fixed in the drawings. Details of 1 or 2 p
 
 ## Order
 
-1. Done: all screens are drawn and agreed.
+1. Done: all screens are drawn and agreed, and built in the app. Next: try the app on a real iPhone.
 2. Release 1.2.0, then move to Xcode 27 (FT-27).
 3. In Flutter: shared styles and components first, then one screen at a time, in light and dark mode. Add a test that fails when a theme text colour has too little contrast. At the start of this work, the screens had 17 font sizes, 14 corner sizes, 24 gap sizes and 107 direct colours.
 

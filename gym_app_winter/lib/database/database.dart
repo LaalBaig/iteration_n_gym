@@ -1016,16 +1016,21 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  Future<void> insertRoutine(String title, List<Map<String, dynamic>> exercisesList) async {
-    await transaction(() async {
-      final routineId = DateTime.now().millisecondsSinceEpoch.toString();
-      await into(routines).insert(RoutinesCompanion.insert(
-        id: routineId,
-        title: title,
-      ));
-      await _insertRoutineExercises(routineId, exercisesList);
-    });
-  }
+  Future<void> insertRoutine(String title, List<Map<String, dynamic>> exercisesList) =>
+      insertRoutines([{'title': title, 'exercises': exercisesList}]);
+
+  /// Adds routines (maps as in `readyMadeRoutines`), all or nothing, and
+  /// returns their ids.
+  Future<List<String>> insertRoutines(List<Map<String, dynamic>> added) => transaction(() async {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        // Counted on: two routines can be added within one millisecond.
+        final ids = [for (var i = 0; i < added.length; i++) '${now + i}'];
+        for (final (i, routine) in added.indexed) {
+          await into(routines).insert(RoutinesCompanion.insert(id: ids[i], title: routine['title'] as String));
+          await _insertRoutineExercises(ids[i], routine['exercises'] as List<Map<String, dynamic>>);
+        }
+        return ids;
+      });
 
   /// Replaces a routine's title and exercises, all or nothing.
   Future<void> updateRoutine(String routineId, String title, List<Map<String, dynamic>> exercisesList) async {

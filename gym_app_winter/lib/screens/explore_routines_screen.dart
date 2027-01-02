@@ -1,212 +1,262 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/constants/ready_made_routines.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/exercise_choices.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
 
-class ExploreRoutinesScreen extends StatelessWidget {
+/// The ready-made routines, in groups that belong together. The page stays
+/// open after an add, so that more can be added.
+class ExploreRoutinesScreen extends StatefulWidget {
   const ExploreRoutinesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+  State<ExploreRoutinesScreen> createState() => _ExploreRoutinesScreenState();
+}
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          "Explore Routines",
-          style: TextStyle(
-            color: colorScheme.onSurface,
-            fontSize: ResponsiveHelper.sp(20),
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      body: ListView.builder(
-        padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24), vertical: ResponsiveHelper.h(16)),
-        itemCount: readyMadeRoutines.length,
-        itemBuilder: (context, index) {
-          return _RoutineCard(routine: readyMadeRoutines[index]);
-        },
-      ),
-    );
+class _ExploreRoutinesScreenState extends State<ExploreRoutinesScreen> {
+  final _mine = DatabaseService().db.watchAllRoutinesWithExercises();
+  Map<String, List<String>> _muscles = const {};
+  bool _isAdding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMuscles();
   }
-}
 
-class _RoutineCard extends StatefulWidget {
-  final Map<String, dynamic> routine;
+  Future<void> _loadMuscles() async {
+    try {
+      final choices = await loadExerciseChoices(DatabaseService().db);
+      if (mounted) setState(() => _muscles = {for (final e in choices) e.name: e.muscles});
+    } catch (e) {
+      debugPrint('Loading the muscles failed: $e');
+    }
+  }
 
-  const _RoutineCard({required this.routine});
+  static List<Map<String, dynamic>> _exercisesOf(Map<String, dynamic> routine) =>
+      routine['exercises'] as List<Map<String, dynamic>>;
 
-  @override
-  State<_RoutineCard> createState() => _RoutineCardState();
-}
+  /// The user has it: the name (also the one from before 1.2.0) and most of
+  /// the exercises. The name alone could be a routine of their own.
+  static bool _isAdded(Map<String, dynamic> routine, List<RoutineWithExercises> mine) {
+    final title = routine['title'] as String;
+    final names = {for (final e in _exercisesOf(routine)) e['name'] as String};
+    return mine.any((r) =>
+        (r.routine.title == title || r.routine.title == '$title (PPL)') &&
+        r.exercises.where((e) => names.contains(e.exerciseName)).length * 2 >= names.length);
+  }
 
-class _RoutineCardState extends State<_RoutineCard> {
-  bool _isExpanded = false;
+  void _message(String text, {VoidCallback? onUndo}) => showAppMessage(
+        context,
+        text,
+        onUndo: onUndo,
+        bottom: MinimizedWorkoutBar.isShown
+            ? BottomActionBar.heightOf(context) + MinimizedWorkoutBar.height + 8 - MediaQuery.viewPaddingOf(context).bottom
+            : AppSize.margin,
+      );
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final exercisesList = widget.routine['exercises'] as List<Map<String, dynamic>>;
+  Future<void> _add(List<Map<String, dynamic>> routines) async {
+    if (_isAdding) return;
+    _isAdding = true;
+    final db = DatabaseService().db;
+    try {
+      final ids = await db.insertRoutines(routines);
+      if (!mounted) return;
+      _message(
+        routines.length == 1 ? '${routines.first['title']} added to your routines' : '${routines.length} routines added',
+        onUndo: () async {
+          for (final id in ids) {
+            await db.deleteRoutine(id);
+          }
+        },
+      );
+    } catch (e) {
+      debugPrint('Adding a ready-made routine failed: $e');
+      if (mounted) _message('That did not work. Nothing was added.');
+    } finally {
+      _isAdding = false;
+    }
+  }
 
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          _isExpanded = !_isExpanded;
-        });
-      },
-      child: Container(
-        margin: EdgeInsets.only(bottom: ResponsiveHelper.h(16)),
-        padding: EdgeInsets.all(ResponsiveHelper.w(20)),
-        decoration: BoxDecoration(
-          color: colorScheme.surface,
-          borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-          border: Border.all(
-            color: colorScheme.outlineVariant,
-            width: 1.0,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.routine['title'] as String,
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(18),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                Icon(
-                  _isExpanded ? Icons.expand_less : Icons.expand_more,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+  Future<void> _open(Map<String, dynamic> routine, {required bool isAdded}) async {
+    final exercises = _exercisesOf(routine);
+    final add = await showAppSheet<bool>(
+      context,
+      title: routine['title'] as String,
+      text: routine['description'] as String,
+      children: (sheetContext) {
+        final p = sheetContext.palette;
+        return [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, e) in exercises.indexed) ...[
+                if (i > 0) Container(height: 1, color: p.raised),
+                _buildExercise(sheetContext, e),
               ],
-            ),
-            SizedBox(height: ResponsiveHelper.h(8)),
-            Text(
-              widget.routine['description'] as String,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(14),
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            SizedBox(height: ResponsiveHelper.h(16)),
-            Text(
-              "${exercisesList.length} Exercises:",
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(14),
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            SizedBox(height: ResponsiveHelper.h(8)),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOut,
-              alignment: Alignment.topCenter,
+            ],
+          ),
+          Text(
+            'Sets × reps. You choose the weights when you train.',
+            style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary),
+          ),
+          const SizedBox(height: 8),
+          AppButton(
+            label: isAdded ? 'Add it again' : 'Add to your routines',
+            kind: AppButtonKind.main,
+            expand: true,
+            height: AppSize.mainButton,
+            onTap: () => Navigator.pop(sheetContext, true),
+          ),
+        ];
+      },
+    );
+    if (add == true && mounted) await _add([routine]);
+  }
+
+  Widget _buildExercise(BuildContext context, Map<String, dynamic> exercise) {
+    final p = context.palette;
+    final name = exercise['name'] as String;
+    final muscles = _muscles[name] ?? const [];
+    final sets = jsonDecode(exercise['sets'] as String) as List;
+    return MergeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ...(_isExpanded ? exercisesList : exercisesList.take(3)).map((ex) => Padding(
-                    padding: EdgeInsets.only(bottom: 4.0),
-                    child: Row(
-                      children: [
-                        Icon(Icons.circle, size: 6, color: colorScheme.primary),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            ex['name'] as String,
-                            style: TextStyle(
-                              fontSize: ResponsiveHelper.sp(14),
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )),
-                  if (!_isExpanded && exercisesList.length > 3)
-                    Padding(
-                      padding: EdgeInsets.only(top: 4.0),
-                      child: Text(
-                        "+ ${exercisesList.length - 3} more",
-                        style: TextStyle(
-                          fontSize: ResponsiveHelper.sp(12),
-                          fontStyle: FontStyle.italic,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
+                  Text(name, style: AppText.row),
+                  Text(
+                    muscles.isEmpty ? exercise['category'] as String : muscles.join(', '),
+                    style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary),
+                  ),
                 ],
               ),
             ),
-            SizedBox(height: ResponsiveHelper.h(16)),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () async {
-                  try {
-                    await DatabaseService().db.insertRoutine(
-                      widget.routine['title'] as String,
-                      exercisesList,
-                    );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text("${widget.routine['title']} saved to My Routines!"),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                      context.pop(); // Go back to the routines tab
-                    }
-                  } catch (e) {
-                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text("Failed to save routine: $e"),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colorScheme.primaryContainer,
-                  foregroundColor: colorScheme.primary,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-                  ),
-                  padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(12)),
-                ),
-                child: Text(
-                  "Save to My Routines",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: ResponsiveHelper.sp(14),
-                  ),
-                ),
-              ),
+            const SizedBox(width: 8),
+            Text(
+              '${sets.length} × ${(sets.first as Map)['reps']}',
+              semanticsLabel: '${sets.length} sets of ${(sets.first as Map)['reps']} reps',
+              style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<RoutineWithExercises>>(
+        stream: _mine,
+        builder: (context, snapshot) => ListenableBuilder(
+          listenable: WorkoutManager(),
+          builder: (context, _) => ActionPage(
+            onBack: () => context.canPop() ? context.pop() : context.go('/'),
+            extraBottom: MinimizedWorkoutBar.isShown ? MinimizedWorkoutBar.height + 8 : 0,
+            children: [
+              Semantics(header: true, child: Text('Explore routines', style: AppText.pageTitle)),
+              const SizedBox(height: 4),
+              Text(
+                'Add one to your routines. You can change everything in it later.',
+                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+              ),
+              for (final group in readyMadeGroups) ..._buildGroup(context, group, snapshot.data),
+            ],
+          ),
+        ),
+      );
+
+  List<Widget> _buildGroup(
+    BuildContext context,
+    ({String title, String text, List<Map<String, dynamic>> routines}) group,
+    List<RoutineWithExercises>? mine,
+  ) {
+    final left = mine == null ? const [] : [for (final r in group.routines) if (!_isAdded(r, mine)) r];
+    final addAll = left.length == 2 && group.routines.length == 2 ? 'Add both' : 'Add all ${left.length}';
+    return [
+      const SizedBox(height: AppSize.section),
+      Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(header: true, child: Text(group.title, style: AppText.section)),
+                Text(
+                  group.text,
+                  style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+                ),
+              ],
+            ),
+          ),
+          if (left.length > 1) ...[
+            const SizedBox(width: 8),
+            AppTextLink(label: addAll, semanticLabel: '$addAll: ${group.title}', onTap: () => _add([...left])),
+          ],
+        ],
+      ),
+      const SizedBox(height: 12),
+      AppListCard(
+        children: [
+          for (final r in group.routines) _buildRow(context, r, isAdded: mine == null ? null : _isAdded(r, mine)),
+        ],
+      ),
+    ];
+  }
+
+  /// [isAdded] is null until it is known.
+  Widget _buildRow(BuildContext context, Map<String, dynamic> routine, {required bool? isAdded}) {
+    final p = context.palette;
+    final title = routine['title'] as String;
+    final exercises = _exercisesOf(routine);
+    final summary = '${exercises.length} exercises · ${{for (final e in exercises) e['category']}.join(', ')}';
+    return Padding(
+      padding: const EdgeInsets.only(right: AppSize.margin),
+      child: Row(
+        children: [
+          Expanded(
+            child: BouncingButton(
+              onTap: () => _open(routine, isAdded: isAdded ?? false),
+              semanticLabel: '$title, $summary, see the exercises',
+              child: Container(
+                constraints: const BoxConstraints(minHeight: AppSize.row),
+                padding: const EdgeInsets.fromLTRB(AppSize.margin, 12, 0, 12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppText.row),
+                    Text(summary, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (isAdded == true) ...[
+            Icon(Icons.check_rounded, size: 20, color: p.purple),
+            const SizedBox(width: 4),
+            Text('Added', style: AppText.link.copyWith(color: p.secondary)),
+          ] else if (isAdded == false)
+            AppButton(label: 'Add', semanticLabel: 'Add $title to your routines', onTap: () => _add([routine])),
+        ],
       ),
     );
   }

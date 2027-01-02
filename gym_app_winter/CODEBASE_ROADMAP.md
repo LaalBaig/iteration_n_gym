@@ -69,7 +69,7 @@ Handles all routing logic.
 ### 7. `screens/`
 Top-level UI pages, one per route. Full list:
 - **`splash_screen.dart`**: Animated logo splash; decides between onboarding and the main shell.
-- **`onboarding_screen.dart`**: 3-step first-launch flow (name → bodyweight → welcome).
+- **`onboarding_screen.dart`**: First launch: name and body weight (can be skipped), weekly goal, then the empty week. Saved after the goal.
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
 - **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.
 - **`exercises_tab_landing.dart`**: The Exercises tab: the user's exercises by last use, with search, muscle filter and swipe to delete.
@@ -84,7 +84,7 @@ Top-level UI pages, one per route. Full list:
 - **`workout_detail_screen.dart`**: One past workout; view with records and volume, delete with Undo, plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise` with `PickFor.pastWorkout`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
 - **`see_all_history_screen.dart`**: Full history for a specific exercise.
 - **`exercise_page.dart`**: One exercise: best, last time, progress, earlier sessions, notes, and "Log sets".
-- **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
+- **`explore_routines_screen.dart`**: The ready-made routines in groups (`constants/ready_made_routines.dart`), to add one or a whole group.
 - **`create_routine_screen.dart`**: New or edit routine; added exercises start with the sets of the last time.
 - **`custom_exercise_screen.dart`**: Create a custom exercise, or edit one (route `extra`: the `Exercise` row; name, muscles and type; a type change warns first).
 - **`recently_deleted_screen.dart`**: Deleted exercises: bring back (with Undo) or delete for good.
@@ -107,7 +107,7 @@ Reusable UI components. Organized by concern:
 - `stats_muscles_card.dart`: **Sets** per muscle (1 for the main muscle, 0.5 for the others): body, balance, over time.
 - `stats_exercises_card.dart`: Exercises by volume, or by heaviest set.
 - `body_figure.dart` (shapes in `constants/body_shapes.dart`), `balance_chart.dart`: the body picture and the radar.
-- `history_row.dart`, `history_calendar.dart`: a workout in History, and its calendar. `workout_parts.dart`: totals, times and description, shared by Save workout, the summary and a past workout.
+- `history_row.dart`, `history_calendar.dart`: a workout in History, and its calendar. `week_card.dart`: this week and the goal (summary, onboarding). `workout_parts.dart`: totals, times and description, shared by Save workout, the summary and a past workout.
 - `exercise_progress_card.dart`: Progress chart of the exercise page; its maths is in `utils/exercise_progress.dart`.
 - `log_sets_sheet.dart`: "Log sets" on the exercise page, around `LogSetCard(isLogSheet: true)`.
 - `rest_controls.dart`: `RestButton` and `RestPill`. `entry_row.dart`, `entry_list_page.dart`: rows of sessions and notes, and the pages that list them all.
@@ -116,17 +116,15 @@ Reusable UI components. Organized by concern:
 
 **Layout / Shared**
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
-- `floating_button.dart`: Reusable floating action button.
 - `app_button.dart`, `app_card.dart`, `app_sheet.dart`: shared parts of the new design (buttons, cards, list cards, bottom sheets, Undo message).
 - `exercise_list_parts.dart` (muscle filter, list section, empty card), `app_name_field.dart` (name of a routine or exercise), `app_search_field.dart` (History, Add exercises, Exercises tab), `app_reorder_list.dart` (order by handles, in a sheet).
 - `app_segments.dart` (switch between views), `start_workout_dock.dart` ("Start workout" above the tab bar; Workout tab and empty Stats tab).
 - `home_history_tile.dart`, `training_heatmap.dart`: Home top: 9 weeks of training, the weekly streak (`utils/streak_utils.dart`) and the records this month.
 - `bouncing_button.dart`: Button with a bounce animation.
 
-### 9. `theme/` & `palette/` & `constants/`
+### 9. `theme/` & `constants/`
 Manages visual identity.
 - **`theme/`**: `app_palette.dart` (colours, `context.palette`), `app_text.dart` (text styles, distances), `app_theme.dart` (the Material theme made from them). DM Sans is in `assets/fonts/`.
-- **`palette/color_scheme.dart`**: Defines standard hex codes and color palettes.
 - **`constants/app_info.dart`**: version shown in Profile, privacy policy address, credit of the body picture.
 - **`constants/muscles.dart`**: `muscleRegions` and `allMuscles`, the one list of muscles (picker, catalog test, row order in Stats).
 

@@ -6,11 +6,14 @@ import 'package:gym_app_winter/widgets/app_button.dart';
 /// "Search" on the page, with a cross to clear it. [semanticLabel] says what
 /// it searches.
 class AppSearchField extends StatelessWidget {
-  const AppSearchField({super.key, required this.controller, required this.onChanged, required this.semanticLabel});
+  const AppSearchField({super.key, required this.controller, required this.onChanged, required this.semanticLabel, this.onSheet = false});
 
   final TextEditingController controller;
   final VoidCallback onChanged;
   final String semanticLabel;
+
+  /// Lighter, to be seen on a sheet.
+  final bool onSheet;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +35,7 @@ class AppSearchField extends StatelessWidget {
             child: Text('Search', style: style.copyWith(color: p.secondary)),
           ),
           filled: true,
-          fillColor: p.card,
+          fillColor: onSheet ? p.raised : p.card,
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 11),
           border: OutlineInputBorder(

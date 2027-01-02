@@ -1,15 +1,25 @@
 import 'package:flutter/material.dart';
-import 'package:figma_squircle/figma_squircle.dart';
 import 'package:go_router/go_router.dart';
-
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/palette/color_scheme.dart';
-import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/services/export_service.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_search_field.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:gym_app_winter/widgets/exercise_list_parts.dart';
+import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
+import 'package:intl/intl.dart';
 
-enum _ExportScope { all, specific }
+String _count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
 
+/// Makes a file of all workouts, or of one exercise, and hands it to the
+/// phone's share sheet.
 class ExportHistoryScreen extends StatefulWidget {
   const ExportHistoryScreen({super.key});
 
@@ -18,386 +28,244 @@ class ExportHistoryScreen extends StatefulWidget {
 }
 
 class _ExportHistoryScreenState extends State<ExportHistoryScreen> {
-  _ExportScope _scope = _ExportScope.all;
+  /// Read once, so that the file holds what the button says.
+  List<LogWithWorkoutAndExercise>? _logs;
+  Map<String, int> _setsByExercise = const {};
   ExportFormat _format = ExportFormat.csv;
-  String? _selectedExercise;
-  bool _isExporting = false;
+  String? _exercise;
+  bool _isBusy = false;
 
-  Future<void> _pickExercise(List<Exercise> exercises) async {
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        var query = '';
-
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final filtered = query.isEmpty
-                ? exercises
-                : exercises
-                    .where((ex) => ex.name.toLowerCase().contains(query.toLowerCase()))
-                    .toList();
-
-            return SafeArea(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: ResponsiveHelper.h(560)),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        ResponsiveHelper.w(20),
-                        ResponsiveHelper.h(20),
-                        ResponsiveHelper.w(20),
-                        ResponsiveHelper.h(8),
-                      ),
-                      child: Text(
-                        'Select Exercise',
-                        style: TextStyle(
-                          fontSize: ResponsiveHelper.sp(18),
-                          fontWeight: FontWeight.bold,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(20)),
-                      child: TextField(
-                        autofocus: true,
-                        onChanged: (val) => setSheetState(() => query = val),
-                        style: TextStyle(color: colorScheme.onSurface),
-                        decoration: InputDecoration(
-                          hintText: 'Search exercises...',
-                          prefixIcon: const Icon(Icons.search),
-                          isDense: true,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: colorScheme.outlineVariant),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: ResponsiveHelper.h(8)),
-                    Flexible(
-                      child: filtered.isEmpty
-                          ? Padding(
-                              padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(32)),
-                              child: Center(
-                                child: Text(
-                                  'No exercises found',
-                                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: filtered.length,
-                              itemBuilder: (context, index) {
-                                final ex = filtered[index];
-                                return ListTile(
-                                  title: Text(
-                                    ex.name,
-                                    style: TextStyle(color: colorScheme.onSurface),
-                                  ),
-                                  subtitle: Text(ex.category),
-                                  onTap: () => Navigator.pop(sheetContext, ex.name),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    if (result != null) {
-      setState(() => _selectedExercise = result);
-    }
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  Future<void> _runExport() async {
-    if (_scope == _ExportScope.specific && _selectedExercise == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose an exercise to export.')),
-      );
-      return;
+  Future<void> _load() async {
+    final logs = await DatabaseService().db.watchAllLogsWithWorkoutAndExercise().first;
+    final sets = <String, int>{};
+    for (final l in logs) {
+      sets.update(l.log.exerciseName, (n) => n + 1, ifAbsent: () => 1);
     }
+    if (!mounted) return;
+    setState(() {
+      _logs = logs;
+      _setsByExercise = {
+        for (final name in sets.keys.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())))
+          name: sets[name]!,
+      };
+    });
+  }
 
-    setState(() => _isExporting = true);
+  Future<void> _choose() async {
+    final chosen = await showAppSheet<String>(
+      context,
+      title: 'Which exercise?',
+      scrolls: false,
+      children: (_) => [
+        Flexible(child: _ExercisePicker(setsByExercise: _setsByExercise, selected: _exercise)),
+      ],
+    );
+    if (chosen != null && mounted) setState(() => _exercise = chosen);
+  }
+
+  Future<void> _export() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
     try {
-      final logs = await DatabaseService().db.watchAllLogsWithWorkoutAndExercise().first;
-      await ExportService.export(
-        logs: logs,
-        format: _format,
-        exerciseName: _scope == _ExportScope.specific ? _selectedExercise : null,
-      );
+      await ExportService.export(logs: _logs!, format: _format, exerciseName: _exercise);
+    } catch (e) {
+      debugPrint('Export failed: $e');
+      if (mounted) {
+        showAppMessage(
+          context,
+          'The file could not be made. Try again.',
+          bottom: BottomActionBar.heightOf(context) +
+              8 +
+              (MinimizedWorkoutBar.isShown ? MinimizedWorkoutBar.height + 8 : 0) -
+              MediaQuery.viewPaddingOf(context).bottom,
+        );
+      }
     } finally {
-      if (mounted) setState(() => _isExporting = false);
+      if (mounted) setState(() => _isBusy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/');
-            }
-          },
-        ),
-        title: Text(
-          'Export Workout History',
-          style: TextStyle(
-            color: colorScheme.onSurface,
-            fontSize: ResponsiveHelper.sp(20),
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      body: StreamBuilder<List<Exercise>>(
-        stream: DatabaseService().db.watchAllExercises(),
-        builder: (context, snapshot) {
-          final exercises = <Exercise>[...?snapshot.data]
-            ..sort((a, b) => a.name.compareTo(b.name));
-
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: ResponsiveHelper.w(24),
-              vertical: ResponsiveHelper.h(24),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SectionLabel('SCOPE'),
-                SizedBox(height: ResponsiveHelper.h(8)),
-                _ChoiceCard(
-                  children: [
-                    _ChoiceRow(
-                      label: 'All Workouts',
-                      subtitle: 'Every logged set across your entire history',
-                      selected: _scope == _ExportScope.all,
-                      onTap: () => setState(() => _scope = _ExportScope.all),
-                    ),
-                    _ChoiceRow(
-                      label: 'Specific Exercise',
-                      subtitle: _scope == _ExportScope.specific
-                          ? (_selectedExercise ?? 'Tap to choose an exercise')
-                          : 'Filter export to one exercise',
-                      selected: _scope == _ExportScope.specific,
-                      onTap: () {
-                        setState(() => _scope = _ExportScope.specific);
-                        _pickExercise(exercises);
-                      },
-                    ),
-                  ],
-                ),
-
-                SizedBox(height: ResponsiveHelper.h(28)),
-
-                _SectionLabel('FORMAT'),
-                SizedBox(height: ResponsiveHelper.h(8)),
-                _ChoiceCard(
-                  children: [
-                    _ChoiceRow(
-                      label: 'CSV',
-                      subtitle: 'Best for spreadsheets (Excel, Sheets)',
-                      selected: _format == ExportFormat.csv,
-                      onTap: () => setState(() => _format = ExportFormat.csv),
-                    ),
-                    _ChoiceRow(
-                      label: 'JSON',
-                      subtitle: 'Structured data for backup or scripts',
-                      selected: _format == ExportFormat.json,
-                      onTap: () => setState(() => _format = ExportFormat.json),
-                    ),
-                  ],
-                ),
-
-                SizedBox(height: ResponsiveHelper.h(36)),
-
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _isExporting ? null : _runExport,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: colorScheme.primary,
-                      foregroundColor: colorScheme.onPrimary,
-                      elevation: 0,
-                      padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(16)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: _isExporting
-                        ? SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: colorScheme.onPrimary,
-                            ),
-                          )
-                        : Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.ios_share, size: 20),
-                              SizedBox(width: ResponsiveHelper.w(8)),
-                              Text(
-                                'Export & Share',
-                                style: TextStyle(
-                                  fontSize: ResponsiveHelper.sp(16),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: WorkoutManager(),
+        builder: (context, _) {
+          final logs = _logs;
+          final hasBar = MinimizedWorkoutBar.isShown;
+          final workouts = {for (final l in logs ?? const <LogWithWorkoutAndExercise>[]) l.workout.id}.length;
+          final exercise = _exercise;
+          return ActionPage(
+            onBack: () => context.canPop() ? context.pop() : context.go('/'),
+            extraBottom: hasBar ? MinimizedWorkoutBar.height + 8 : 0,
+            button: workouts == 0
+                ? null
+                : AppButton(
+                    label: _isBusy
+                        ? 'Preparing your file…'
+                        : 'Export ${exercise == null ? _count(workouts, 'workout') : _count(_setsByExercise[exercise]!, 'set')}',
+                    icon: _isBusy ? null : Icons.ios_share_rounded,
+                    kind: hasBar ? AppButtonKind.raised : AppButtonKind.main,
+                    expand: true,
+                    height: AppSize.mainButton,
+                    onTap: _export,
                   ),
-                ),
-              ],
-            ),
+            children: [
+              Semantics(header: true, child: Text('Export', style: AppText.pageTitle)),
+              const SizedBox(height: 4),
+              Text(
+                'Get your workouts as a file, to keep or to open in another app.',
+                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+              ),
+              if (logs != null && workouts == 0) ...[
+                const SizedBox(height: AppSize.margin),
+                const EmptyCard(title: 'Nothing to export yet', text: 'Your workouts can be exported after the first one.'),
+              ] else if (logs != null)
+                ..._buildChoices(context, logs, workouts),
+            ],
           );
         },
-      ),
-    );
-  }
-}
+      );
 
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: ResponsiveHelper.sp(12),
-        fontWeight: FontWeight.bold,
-        letterSpacing: 1.2,
-        color: context.colors.emptyText,
-      ),
-    );
-  }
-}
-
-class _ChoiceCard extends StatelessWidget {
-  const _ChoiceCard({required this.children});
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: ShapeDecoration(
-        color: context.colors.surfaceWhite,
-        shape: SmoothRectangleBorder(
-          borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-        ),
-        shadows: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+  List<Widget> _buildChoices(BuildContext context, List<LogWithWorkoutAndExercise> logs, int workouts) {
+    final exercise = _exercise;
+    final since = logs.map((l) => l.workout.startTime).reduce((a, b) => a.isBefore(b) ? a : b);
+    Widget heading(String text) => Padding(
+          padding: const EdgeInsets.only(top: AppSize.section, bottom: 12),
+          child: Semantics(header: true, child: Text(text, style: AppText.section)),
+        );
+    return [
+      heading('What to export'),
+      AppListCard(
+        children: [
+          AppChoiceRow(
+            title: 'All workouts',
+            text: '${_count(workouts, 'workout')} since ${DateFormat('MMMM y').format(since)}',
+            isSelected: exercise == null,
+            onTap: () => setState(() => _exercise = null),
+          ),
+          AppChoiceRow(
+            title: 'One exercise',
+            text: exercise == null ? 'Choose which one' : '$exercise · ${_count(_setsByExercise[exercise]!, 'set')}',
+            isSelected: exercise != null,
+            onTap: _choose,
           ),
         ],
       ),
-      child: Column(
-        children: children
-            .expand((child) => [
-                  child,
-                  if (child != children.last)
-                    Divider(
-                      height: 1,
-                      indent: ResponsiveHelper.w(16),
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                ])
-            .toList(),
+      heading('File'),
+      AppListCard(
+        children: [
+          for (final (format, title, text) in [
+            (ExportFormat.csv, 'Spreadsheet (CSV)', 'For Excel, Numbers and Google Sheets'),
+            (ExportFormat.json, 'Data (JSON)', 'For other apps and your own scripts'),
+          ])
+            AppChoiceRow(
+              title: title,
+              text: text,
+              isSelected: _format == format,
+              onTap: () => setState(() => _format = format),
+            ),
+        ],
       ),
-    );
+      const SizedBox(height: 8),
+      Text(
+        '${_format == ExportFormat.csv ? 'One line for each set, with the date, the exercise, weight, reps, time and notes.' : 'Each workout with its exercises, sets and notes.'}'
+        ' The app cannot read the file back in.',
+        style: AppText.secondary.copyWith(height: 18 / 14, color: context.palette.secondary),
+      ),
+    ];
   }
 }
 
-class _ChoiceRow extends StatelessWidget {
-  const _ChoiceRow({
-    required this.label,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
+/// Every exercise that has sets, also deleted ones, by name.
+class _ExercisePicker extends StatefulWidget {
+  const _ExercisePicker({required this.setsByExercise, required this.selected});
 
-  final String label;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
+  final Map<String, int> setsByExercise;
+  final String? selected;
+
+  @override
+  State<_ExercisePicker> createState() => _ExercisePickerState();
+}
+
+class _ExercisePickerState extends State<_ExercisePicker> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: ResponsiveHelper.w(16),
-          vertical: ResponsiveHelper.h(14),
+    final p = context.palette;
+    final query = _search.text.trim().toLowerCase();
+    final found = [for (final e in widget.setsByExercise.entries) if (e.key.toLowerCase().contains(query)) e];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSearchField(
+          controller: _search,
+          onChanged: () => setState(() {}),
+          semanticLabel: 'Search your exercises',
+          onSheet: true,
         ),
-        child: Row(
-          children: [
-            Icon(
-              selected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: selected ? colorScheme.primary : context.colors.emptyText,
-              size: 22,
-            ),
-            SizedBox(width: ResponsiveHelper.w(12)),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w600,
-                      color: context.colors.textBlack,
+        const SizedBox(height: 8),
+        Flexible(
+          // Always the same height, or the sheet would jump while you type.
+          child: SizedBox(
+            height: 468,
+            child: found.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.only(top: AppSize.section),
+                    child: Text(
+                      'No exercise of yours has this name.',
+                      textAlign: TextAlign.center,
+                      style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
                     ),
+                  )
+                : ListView.separated(
+                    padding: EdgeInsets.zero,
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: found.length,
+                    separatorBuilder: (_, _) => Container(height: 1, color: p.raised),
+                    itemBuilder: (context, i) {
+                      final MapEntry(key: name, value: sets) = found[i];
+                      final isSelected = name == widget.selected;
+                      return Semantics(
+                        selected: isSelected,
+                        child: BouncingButton(
+                          onTap: () => Navigator.pop(context, name),
+                          semanticLabel: '$name, ${_count(sets, 'set')}',
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 52),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(name, style: AppText.row)),
+                                const SizedBox(width: 8),
+                                Text(_count(sets, 'set'), style: AppText.secondary.copyWith(color: p.secondary)),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 20,
+                                  child: isSelected ? Icon(Icons.check_rounded, size: 20, color: p.purple) : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                  SizedBox(height: ResponsiveHelper.h(2)),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(12),
-                      color: context.colors.emptyText,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

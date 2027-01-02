@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gym_app_winter/services/live_workout.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
@@ -76,26 +77,11 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Gradient colours
-    final gradientStart = isDark ? const Color(0xFF000000) : Colors.white;
-    final gradientEnd = isDark
-        ? const Color(0xFF100E22) // very dark purple-black
-        : colorScheme.primaryContainer; // light lavender (0xFFEEEDFE)
-
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [gradientStart, gradientEnd],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
+      backgroundColor: context.palette.page,
+      body: SizedBox.expand(
         child: SafeArea(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

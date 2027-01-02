@@ -1,13 +1,25 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:figma_squircle/figma_squircle.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/state/display_name.dart';
+import 'package:gym_app_winter/state/weekly_goal.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/streak_utils.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
+import 'package:gym_app_winter/widgets/profile_sheets.dart';
+import 'package:gym_app_winter/widgets/week_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+enum _Step { name, weight, goal, ready }
+
+/// The first launch: name and body weight (both can be skipped), the weekly
+/// goal, and the empty week to fill. Everything is saved after the goal.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -15,830 +27,379 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen>
-    with TickerProviderStateMixin {
-  final PageController _pageController = PageController();
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _weightController = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _weightFocus = FocusNode();
-
-  int _currentPage = 0;
+class _OnboardingScreenState extends State<OnboardingScreen> {
+  final _name = TextEditingController();
+  final _kg = TextEditingController();
+  final _nameFocus = FocusNode();
+  final _kgFocus = FocusNode();
+  _Step _step = _Step.name;
+  int _goal = defaultWeeklyGoal;
+  String? _error;
   bool _isSaving = false;
-  bool _nameHasError = false;
-
-  late final AnimationController _entryController;
-  late final Animation<double> _entryOpacity;
-  late final Animation<Offset> _entrySlide;
-
-  late final AnimationController _shakeController;
-  late final Animation<double> _shakeOffset;
 
   @override
   void initState() {
     super.initState();
-
-    _entryController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    );
-    _entryOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _entryController, curve: const Interval(0.0, 0.7, curve: Curves.easeOut)),
-    );
-    _entrySlide = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero).animate(
-      CurvedAnimation(parent: _entryController, curve: const Interval(0.0, 0.8, curve: Curves.easeOut)),
-    );
-    _entryController.forward();
-
-    _shakeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 400),
-    );
-    _shakeOffset = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0.0, end: -8.0), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: -8.0, end: 8.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: 8.0, end: -6.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: -6.0, end: 6.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: 6.0, end: 0.0), weight: 1),
-    ]).animate(CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut));
+    _focus();
   }
 
   @override
   void dispose() {
-    _pageController.dispose();
-    _nameController.dispose();
-    _weightController.dispose();
+    _name.dispose();
+    _kg.dispose();
     _nameFocus.dispose();
-    _weightFocus.dispose();
-    _entryController.dispose();
-    _shakeController.dispose();
+    _kgFocus.dispose();
     super.dispose();
   }
 
-  void _nextPage() {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      setState(() => _nameHasError = true);
-      HapticFeedback.heavyImpact();
-      _shakeController.forward(from: 0);
-      _nameFocus.requestFocus();
-      return;
+  /// Opens the keyboard where the step has a field, and closes it elsewhere.
+  void _focus() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        switch (_step) {
+          case _Step.name:
+            _nameFocus.requestFocus();
+          case _Step.weight:
+            _kgFocus.requestFocus();
+          case _Step.goal || _Step.ready:
+            FocusScope.of(context).unfocus();
+        }
+      });
+
+  void _goTo(_Step step) {
+    setState(() {
+      _step = step;
+      _error = null;
+    });
+    _focus();
+  }
+
+  void _back() => _goTo(_Step.values[_step.index - 1]);
+
+  Future<void> _next() async {
+    if (_step == _Step.ready) return context.go('/');
+    if (_step == _Step.weight && _kg.text.trim().isNotEmpty && parseBodyweight(_kg.text) == null) {
+      return setState(() => _error = 'Type a weight above 0.');
     }
-    setState(() => _nameHasError = false);
     HapticFeedback.selectionClick();
-    _pageController.nextPage(
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeInOutCubic,
-    );
-    Future.delayed(const Duration(milliseconds: 420), () {
-      if (mounted) _weightFocus.requestFocus();
-    });
+    if (_step == _Step.goal && !await _save()) return;
+    if (mounted) _goTo(_Step.values[_step.index + 1]);
   }
 
-  void _prevPage() {
-    _weightFocus.unfocus();
-    _pageController.previousPage(
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeInOutCubic,
-    );
-    Future.delayed(const Duration(milliseconds: 420), () {
-      if (mounted) _nameFocus.requestFocus();
-    });
-  }
-
-  Future<void> _finish() async {
-    final weight = parseBodyweight(_weightController.text);
-    if (_weightController.text.trim().isNotEmpty && weight == null) return;
-
-    _weightFocus.unfocus();
-    setState(() => _isSaving = true);
-    HapticFeedback.mediumImpact();
-
-    final prefs = await SharedPreferences.getInstance();
-    final name = _nameController.text.trim();
-    if (name.isNotEmpty) await DisplayName.set(name);
-    if (weight != null) await Bodyweight.set(weight);
-    await prefs.setBool('hasCompletedOnboarding', true);
-
-    if (!mounted) return;
-    setState(() => _isSaving = false);
-    _pageController.nextPage(
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeInOutCubic,
-    );
+  Future<bool> _save() async {
+    if (_isSaving) return false;
+    _isSaving = true;
+    try {
+      final name = _name.text.trim();
+      final kg = parseBodyweight(_kg.text);
+      if (name.isNotEmpty) await DisplayName.set(name);
+      if (kg != null) await Bodyweight.set(kg);
+      await WeeklyGoal.set(_goal, DateTime.now());
+      // Last: if something fails, the questions come back.
+      await (await SharedPreferences.getInstance()).setBool('hasCompletedOnboarding', true);
+      return true;
+    } catch (e) {
+      debugPrint('Saving the first settings failed: $e');
+      if (mounted) {
+        showAppMessage(context, 'That could not be saved. Try again.', bottom: AppSize.mainButton + AppSize.section);
+      }
+      return false;
+    } finally {
+      _isSaving = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final gradientStart = isDark ? const Color(0xFF000000) : Colors.white;
-    final gradientEnd = isDark ? const Color(0xFF100E22) : colorScheme.primaryContainer;
-
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [gradientStart, gradientEnd],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: SafeArea(
-          child: FadeTransition(
-            opacity: _entryOpacity,
-            child: SlideTransition(
-              position: _entrySlide,
-              child: Column(
-                children: [
-                  SizedBox(height: ResponsiveHelper.h(48)),
-
-                  // App icon — hidden on the welcome page
-                  AnimatedOpacity(
-                    opacity: _currentPage < 2 ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 200),
-                    child: Image.asset(
-                      isDark
-                          ? 'assets/icon/app_icon_nobg_white.png'
-                          : 'assets/icon/app_icon_nobg.png',
-                      width: 64,
-                      height: 64,
-                    ),
-                  ),
-
-                  SizedBox(height: ResponsiveHelper.h(40)),
-
-                  // Page content
-                  Expanded(
-                    child: PageView(
-                      controller: _pageController,
-                      physics: const NeverScrollableScrollPhysics(),
-                      onPageChanged: (i) => setState(() => _currentPage = i),
-                      children: [
-                        _NamePage(
-                          controller: _nameController,
-                          focusNode: _nameFocus,
-                          hasError: _nameHasError,
-                          shakeAnimation: _shakeOffset,
-                          shakeController: _shakeController,
-                          onContinue: _nextPage,
-                          onNameChanged: () {
-                            if (_nameHasError) setState(() => _nameHasError = false);
-                          },
-                        ),
-                        _WeightPage(
-                          controller: _weightController,
-                          focusNode: _weightFocus,
-                          isSaving: _isSaving,
-                          onBack: _prevPage,
-                          onFinish: _finish,
-                        ),
-                        _WelcomePage(
-                          name: _nameController.text.trim(),
-                          onStart: () => context.go('/'),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Step dots — hidden on welcome page
-                  AnimatedOpacity(
-                    opacity: _currentPage < 2 ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 200),
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: ResponsiveHelper.h(32)),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(2, (i) {
-                          final active = i == _currentPage;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 250),
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            width: active ? 20 : 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? colorScheme.primary
-                                  : colorScheme.primary.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          );
-                        }),
-                      ),
-                    ),
-                  ),
-
-                  // Bottom padding when on welcome page
-                  if (_currentPage == 2) SizedBox(height: ResponsiveHelper.h(32)),
-                ],
+    final p = context.palette;
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return PopScope(
+      canPop: _step == _Step.name || _step == _Step.ready,
+      onPopInvokedWithResult: (didPop, _) => didPop ? null : _back(),
+      child: Scaffold(
+        backgroundColor: p.page,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: AppSize.touch),
+                child: _step == _Step.ready ? null : _buildHeader(context),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Pages ─────────────────────────────────────────────────────────────────────
-
-class _NamePage extends StatelessWidget {
-  const _NamePage({
-    required this.controller,
-    required this.focusNode,
-    required this.hasError,
-    required this.shakeAnimation,
-    required this.shakeController,
-    required this.onContinue,
-    required this.onNameChanged,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool hasError;
-  final Animation<double> shakeAnimation;
-  final AnimationController shakeController;
-  final VoidCallback onContinue;
-  final VoidCallback onNameChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(28)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Welcome.',
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(34),
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-              height: 1.1,
-            ),
-          ),
-          SizedBox(height: ResponsiveHelper.h(10)),
-          Text(
-            'What should we call you?',
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(16),
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-          SizedBox(height: ResponsiveHelper.h(36)),
-
-          AnimatedBuilder(
-            animation: shakeController,
-            builder: (_, child) => Transform.translate(
-              offset: Offset(shakeAnimation.value, 0),
-              child: child,
-            ),
-            child: _OnboardingTextField(
-              controller: controller,
-              focusNode: focusNode,
-              hintText: 'Your name',
-              hasError: hasError,
-              textCapitalization: TextCapitalization.words,
-              maxLength: 30,
-              keyboardType: TextInputType.name,
-              onChanged: (_) => onNameChanged(),
-              onSubmitted: (_) => onContinue(),
-            ),
-          ),
-
-          if (hasError) ...[
-            SizedBox(height: ResponsiveHelper.h(8)),
-            Text(
-              'Please enter your name to continue.',
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(13),
-                color: colorScheme.error,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-
-          const Spacer(),
-
-          _OnboardingButton(
-            label: 'Continue',
-            onTap: onContinue,
-          ),
-
-          SizedBox(height: ResponsiveHelper.h(24)),
-        ],
-      ),
-    );
-  }
-}
-
-class _WeightPage extends StatelessWidget {
-  const _WeightPage({
-    required this.controller,
-    required this.focusNode,
-    required this.isSaving,
-    required this.onBack,
-    required this.onFinish,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool isSaving;
-  final VoidCallback onBack;
-  final VoidCallback onFinish;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(28)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          GestureDetector(
-            onTap: onBack,
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: EdgeInsets.only(bottom: ResponsiveHelper.h(4)),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.arrow_back_ios_new_rounded, size: 16, color: colorScheme.onSurfaceVariant),
-                  SizedBox(width: ResponsiveHelper.w(4)),
-                  Text(
-                    'Back',
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(15),
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 250),
+                  layoutBuilder: (current, previous) =>
+                      Stack(fit: StackFit.expand, children: [...previous, ?current]),
+                  child: SingleChildScrollView(
+                    key: ValueKey(_step),
+                    padding: const EdgeInsets.all(AppSize.margin),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _buildStep(context)),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-
-          SizedBox(height: ResponsiveHelper.h(20)),
-
-          Text(
-            'Your bodyweight.',
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(34),
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-              height: 1.1,
-            ),
-          ),
-          SizedBox(height: ResponsiveHelper.h(10)),
-          Text(
-            'Used for bodyweight exercise tracking.\nYou can change this anytime.',
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(16),
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w400,
-              height: 1.5,
-            ),
-          ),
-          SizedBox(height: ResponsiveHelper.h(36)),
-
-          _OnboardingTextField(
-            controller: controller,
-            focusNode: focusNode,
-            hintText: '70',
-            suffix: Text(
-              'kg',
-              style: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-                fontSize: ResponsiveHelper.sp(16),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSize.margin,
+                  0,
+                  AppSize.margin,
+                  typing ? 12 : MediaQuery.viewPaddingOf(context).bottom.clamp(AppSize.margin, 34),
+                ),
+                child: AppButton(
+                  label: _step == _Step.ready ? 'Start training' : 'Continue',
+                  kind: AppButtonKind.main,
+                  expand: true,
+                  height: AppSize.mainButton,
+                  onTap: _next,
+                ),
               ),
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              bodyweightInputFormatter,
             ],
-            onSubmitted: (_) => onFinish(),
           ),
-
-          const Spacer(),
-
-          _OnboardingButton(
-            label: isSaving ? 'Setting up…' : "Let's go",
-            onTap: isSaving ? () {} : onFinish,
-          ),
-
-          SizedBox(height: ResponsiveHelper.h(24)),
-        ],
+        ),
       ),
     );
   }
-}
 
-class _WelcomePage extends StatefulWidget {
-  const _WelcomePage({required this.name, required this.onStart});
-
-  final String name;
-  final VoidCallback onStart;
-
-  @override
-  State<_WelcomePage> createState() => _WelcomePageState();
-}
-
-class _WelcomePageState extends State<_WelcomePage> with TickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _iconScale;
-  late final Animation<double> _iconOpacity;
-  late final Animation<double> _glowScale;
-  late final Animation<double> _line1Opacity;
-  late final Animation<Offset> _line1Slide;
-  late final Animation<double> _line2Opacity;
-  late final Animation<Offset> _line2Slide;
-  late final Animation<double> _subtitleOpacity;
-  late final Animation<double> _buttonOpacity;
-  late final Animation<Offset> _buttonSlide;
-
-  late final AnimationController _pulseCtrl;
-  late final Animation<double> _pulseScale;
-
-  @override
-  void initState() {
-    super.initState();
-
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
-
-    _glowScale = Tween<double>(begin: 0.4, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.0, 0.5, curve: Curves.easeOut)),
-    );
-    _iconScale = Tween<double>(begin: 0.5, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.05, 0.45, curve: Curves.easeOutBack)),
-    );
-    _iconOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.05, 0.3, curve: Curves.easeOut)),
-    );
-    _line1Opacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.35, 0.6, curve: Curves.easeOut)),
-    );
-    _line1Slide = Tween<Offset>(begin: const Offset(0, 0.3), end: Offset.zero).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.35, 0.65, curve: Curves.easeOut)),
-    );
-    _line2Opacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.48, 0.72, curve: Curves.easeOut)),
-    );
-    _line2Slide = Tween<Offset>(begin: const Offset(0, 0.3), end: Offset.zero).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.48, 0.75, curve: Curves.easeOut)),
-    );
-    _subtitleOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.6, 0.82, curve: Curves.easeOut)),
-    );
-    _buttonOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.75, 1.0, curve: Curves.easeOut)),
-    );
-    _buttonSlide = Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.75, 1.0, curve: Curves.easeOut)),
-    );
-
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-    )..repeat(reverse: true);
-    _pulseScale = Tween<double>(begin: 1.0, end: 1.12).animate(
-      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
-    );
-
-    _ctrl.forward();
-    HapticFeedback.mediumImpact();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _pulseCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final firstName = widget.name.split(' ').first;
-
+  Widget _buildHeader(BuildContext context) {
+    final p = context.palette;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(28)),
-      child: Column(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
         children: [
-          const Spacer(flex: 2),
-
-          // Glowing icon
-          AnimatedBuilder(
-            animation: _ctrl,
-            builder: (ctx, child) => Stack(
-              alignment: Alignment.center,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _step == _Step.name ? null : AppBackButton(onTap: _back),
+            ),
+          ),
+          Semantics(
+            label: 'Step ${_step.index + 1} of 3',
+            child: Row(
               children: [
-                // Outer glow ring
-                Transform.scale(
-                  scale: _glowScale.value,
-                  child: AnimatedBuilder(
-                    animation: _pulseCtrl,
-                    builder: (ctx2, child2) => Transform.scale(
-                      scale: _pulseScale.value,
-                      child: Container(
-                        width: 160,
-                        height: 160,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [
-                              colorScheme.primary.withValues(alpha: isDark ? 0.25 : 0.15),
-                              colorScheme.primary.withValues(alpha: 0.0),
-                            ],
-                          ),
-                        ),
-                      ),
+                for (var i = 0; i < 3; i++)
+                  Container(
+                    width: 24,
+                    height: 4,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: ShapeDecoration(
+                      color: i <= _step.index ? p.purple : p.line,
+                      shape: const StadiumBorder(),
                     ),
                   ),
-                ),
-                // Inner filled circle
-                Transform.scale(
-                  scale: _glowScale.value,
-                  child: Container(
-                    width: 104,
-                    height: 104,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colorScheme.primary.withValues(alpha: isDark ? 0.18 : 0.1),
-                    ),
-                  ),
-                ),
-                // Icon
-                Opacity(
-                  opacity: _iconOpacity.value,
-                  child: Transform.scale(
-                    scale: _iconScale.value,
-                    child: Image.asset(
-                      isDark
-                          ? 'assets/icon/app_icon_nobg_white.png'
-                          : 'assets/icon/app_icon_nobg.png',
-                      width: 80,
-                      height: 80,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
-
-          SizedBox(height: ResponsiveHelper.h(44)),
-
-          // "You're all set,"
-          FadeTransition(
-            opacity: _line1Opacity,
-            child: SlideTransition(
-              position: _line1Slide,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "You're all set,",
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(34),
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurface,
-                    height: 1.15,
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          SizedBox(height: ResponsiveHelper.h(4)),
-
-          // "[Name]."
-          FadeTransition(
-            opacity: _line2Opacity,
-            child: SlideTransition(
-              position: _line2Slide,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '$firstName.',
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(34),
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.primary,
-                    height: 1.15,
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          SizedBox(height: ResponsiveHelper.h(16)),
-
-          // Subtitle
-          FadeTransition(
-            opacity: _subtitleOpacity,
+          Expanded(
             child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                "Your profile is ready. Time to train.",
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(16),
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w400,
-                  height: 1.5,
-                ),
+              alignment: Alignment.centerRight,
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_name, _kg]),
+                builder: (context, _) => switch (_step) {
+                  _Step.name when _name.text.trim().isEmpty => _buildSkip(),
+                  _Step.weight when _kg.text.trim().isEmpty => _buildSkip(),
+                  _ => const SizedBox(),
+                },
               ),
             ),
           ),
-
-          const Spacer(flex: 3),
-
-          // CTA button
-          FadeTransition(
-            opacity: _buttonOpacity,
-            child: SlideTransition(
-              position: _buttonSlide,
-              child: _OnboardingButton(
-                label: 'Start Training',
-                onTap: widget.onStart,
-              ),
-            ),
-          ),
-
-          SizedBox(height: ResponsiveHelper.h(24)),
         ],
       ),
     );
   }
+
+  Widget _buildSkip() => Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: AppButton(label: 'Skip', kind: AppButtonKind.plain, semanticLabel: 'Skip this step', onTap: _next),
+      );
+
+  List<Widget> _buildStep(BuildContext context) {
+    final p = context.palette;
+    final quiet = AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary);
+    List<Widget> heading(String title, String text, {bool withIcon = false}) => [
+          // On a small phone the keyboard needs the room.
+          if (withIcon && MediaQuery.sizeOf(context).height >= 700) ...[
+            const Align(alignment: Alignment.centerLeft, child: _AppIcon()),
+            const SizedBox(height: AppSize.section),
+          ],
+          Semantics(header: true, child: Text(title, style: AppText.pageTitle)),
+          const SizedBox(height: 8),
+          Text(text, style: AppText.row.copyWith(height: 24 / 17, fontWeight: FontWeight.w400, color: p.secondary)),
+          const SizedBox(height: AppSize.section),
+        ];
+    switch (_step) {
+      case _Step.name:
+        return [
+          ...heading('Welcome', 'What should we call you?', withIcon: true),
+          _Field(
+            controller: _name,
+            focusNode: _nameFocus,
+            hint: 'Your name',
+            clearLabel: 'Clear the name',
+            keyboardType: TextInputType.name,
+            maxLength: 30,
+            onDone: _next,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'No account. Your workouts stay on your ${defaultTargetPlatform == TargetPlatform.iOS ? 'iPhone' : 'phone'}.',
+            style: AppText.secondary.copyWith(color: p.secondary),
+          ),
+        ];
+      case _Step.weight:
+        return [
+          ...heading('Your body weight', 'For the volume of pull-ups, dips and the like. You can change it in Profile.'),
+          _Field(
+            controller: _kg,
+            focusNode: _kgFocus,
+            hint: '70 kg',
+            unit: 'kg',
+            clearLabel: 'Clear the weight',
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            formatter: bodyweightInputFormatter,
+            onChanged: () {
+              if (_error != null) setState(() => _error = null);
+            },
+            onDone: _next,
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Semantics(liveRegion: true, child: Text(_error!, style: quiet.copyWith(color: p.red))),
+          ],
+        ];
+      case _Step.goal:
+        return [
+          ...heading('Your weekly goal', 'How many days a week do you want to train? You can change it in Profile.'),
+          WeeklyGoalPicker(goal: _goal, onChanged: (n) => setState(() => _goal = n), color: p.card),
+          const SizedBox(height: AppSize.section),
+          Semantics(
+            liveRegion: true,
+            child: Text('Reach ${formatDays(_goal)} in a week to build your streak.', style: quiet),
+          ),
+        ];
+      case _Step.ready:
+        final name = _name.text.trim().split(RegExp(r'\s+')).first;
+        return [
+          ...heading(
+            'You’re all set${name.isEmpty ? '' : ', $name'}',
+            'Your profile is ready. Time to train.',
+            withIcon: true,
+          ),
+          WeekCard((
+            trained: List.filled(7, false),
+            today: DateTime.now().weekday - 1,
+            days: 0,
+            goal: _goal,
+            streak: 0,
+            title: 'Start a streak',
+            text: 'Train ${formatDays(_goal)} in a week to start it.',
+          )),
+        ];
+    }
+  }
 }
 
-// ── Shared widgets ────────────────────────────────────────────────────────────
+/// The app's icon, without the empty space around it in the file.
+class _AppIcon extends StatelessWidget {
+  const _AppIcon();
 
-class _OnboardingTextField extends StatelessWidget {
-  const _OnboardingTextField({
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: ClipRect(
+          child: Align(
+            alignment: const Alignment(0, -0.14),
+            widthFactor: 784 / 1024,
+            heightFactor: 624 / 1024,
+            child: Image.asset(
+              Theme.of(context).brightness == Brightness.dark
+                  ? 'assets/icon/app_icon_nobg_white.png'
+                  : 'assets/icon/app_icon_nobg.png',
+              width: 104,
+              height: 104,
+              cacheWidth: 416,
+            ),
+          ),
+        ),
+      );
+}
+
+/// The large field of a step. The unit and the cross show once there is text.
+class _Field extends StatelessWidget {
+  const _Field({
     required this.controller,
     required this.focusNode,
-    required this.hintText,
-    this.hasError = false,
-    this.suffix,
-    this.textCapitalization = TextCapitalization.none,
+    required this.hint,
+    required this.clearLabel,
+    required this.keyboardType,
+    required this.onDone,
+    this.unit,
     this.maxLength,
-    this.keyboardType,
-    this.inputFormatters,
+    this.formatter,
     this.onChanged,
-    this.onSubmitted,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String hintText;
-  final bool hasError;
-  final Widget? suffix;
-  final TextCapitalization textCapitalization;
+  final String hint;
+  final String clearLabel;
+  final TextInputType keyboardType;
+  final VoidCallback onDone;
+  final String? unit;
   final int? maxLength;
-  final TextInputType? keyboardType;
-  final List<TextInputFormatter>? inputFormatters;
-  final ValueChanged<String>? onChanged;
-  final ValueChanged<String>? onSubmitted;
+  final TextInputFormatter? formatter;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = hasError ? colorScheme.error : colorScheme.outlineVariant;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: ShapeDecoration(
-        color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
-        shape: SmoothRectangleBorder(
-          borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-          side: BorderSide(color: borderColor, width: hasError ? 1.5 : 1.0),
-        ),
-        shadows: [
-          BoxShadow(
-            color: hasError
-                ? colorScheme.error.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: TextField(
+    final p = context.palette;
+    final style = AppText.section.copyWith(color: p.text);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => TextField(
         controller: controller,
         focusNode: focusNode,
-        textCapitalization: textCapitalization,
-        maxLength: maxLength,
         keyboardType: keyboardType,
-        inputFormatters: inputFormatters,
-        textInputAction: TextInputAction.done,
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-        style: TextStyle(
-          fontSize: ResponsiveHelper.sp(18),
-          fontWeight: FontWeight.w500,
-          color: colorScheme.onSurface,
-        ),
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.next,
+        maxLength: maxLength,
+        inputFormatters: [?formatter],
+        onChanged: (_) => onChanged?.call(),
+        // Not onSubmitted: that closes the keyboard, which the next step opens again.
+        onEditingComplete: onDone,
+        cursorColor: p.purple,
+        style: style,
         decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: TextStyle(
-            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-            fontWeight: FontWeight.w400,
-          ),
-          suffix: suffix,
+          hintText: hint,
+          hintStyle: style.copyWith(color: p.secondary),
           counterText: '',
-          border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: ResponsiveHelper.w(20),
-            vertical: ResponsiveHelper.h(18),
+          filled: true,
+          fillColor: p.card,
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 15),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppSize.fieldRadius),
+            borderSide: BorderSide.none,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OnboardingButton extends StatefulWidget {
-  const _OnboardingButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  State<_OnboardingButton> createState() => _OnboardingButtonState();
-}
-
-class _OnboardingButtonState extends State<_OnboardingButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _scale;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 120),
-      reverseDuration: const Duration(milliseconds: 120),
-    );
-    _scale = Tween<double>(begin: 1.0, end: 0.96)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return GestureDetector(
-      onTapDown: (_) => _ctrl.forward(),
-      onTapUp: (_) {
-        _ctrl.reverse();
-        widget.onTap();
-      },
-      onTapCancel: () => _ctrl.reverse(),
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (_, child) => Transform.scale(scale: _scale.value, child: child),
-        child: Container(
-          width: double.infinity,
-          padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(18)),
-          decoration: ShapeDecoration(
-            color: colorScheme.primary,
-            shape: SmoothRectangleBorder(
-              borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-            ),
-            shadows: [
-              BoxShadow(
-                color: colorScheme.primary.withValues(alpha: 0.35),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Center(
-            child: Text(
-              widget.label,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(17),
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onPrimary,
-              ),
-            ),
-          ),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (unit != null)
+                      Text(unit!, style: AppText.row.copyWith(fontWeight: FontWeight.w400, color: p.secondary)),
+                    // Apart from the unit, for a screen reader.
+                    Semantics(
+                      container: true,
+                      child: AppIconButton(
+                        icon: Icons.close_rounded,
+                        semanticLabel: clearLabel,
+                        color: p.secondary,
+                        onTap: () {
+                          controller.clear();
+                          onChanged?.call();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );
