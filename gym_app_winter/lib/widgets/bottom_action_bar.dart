@@ -1,0 +1,92 @@
+import 'package:flutter/material.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
+
+/// The fixed place for a page's main button, with the page fading out above.
+/// Goes at the bottom of a `Stack`; [heightOf] is what it covers.
+class BottomActionBar extends StatelessWidget {
+  const BottomActionBar({super.key, required this.child});
+
+  final Widget child;
+
+  static double heightOf(BuildContext context) =>
+      12 + AppSize.mainButton + MediaQuery.viewPaddingOf(context).bottom.clamp(AppSize.margin, 34.0);
+
+  @override
+  Widget build(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BottomFade(),
+          Container(
+            height: heightOf(context),
+            alignment: Alignment.topCenter,
+            color: context.palette.page,
+            padding: const EdgeInsets.fromLTRB(AppSize.margin, 12, AppSize.margin, 0),
+            child: SizedBox(height: AppSize.mainButton, width: double.infinity, child: child),
+          ),
+        ],
+      );
+}
+
+/// A page under a [BottomActionBar]. While the user types the bar makes room.
+class ActionPage extends StatelessWidget {
+  const ActionPage({super.key, required this.button, required this.children, this.onBack});
+
+  final Widget button;
+  final List<Widget> children;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: context.palette.page,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (onBack != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Semantics(
+                    button: true,
+                    label: 'Back',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onBack,
+                      child: const SizedBox.square(
+                        dimension: AppSize.touch,
+                        child: Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          AppSize.margin,
+                          0,
+                          AppSize.margin,
+                          typing ? AppSize.margin : BottomActionBar.heightOf(context) + 24,
+                        ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                      ),
+                    ),
+                    if (!typing) Positioned(left: 0, right: 0, bottom: 0, child: BottomActionBar(child: button)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -2,8 +2,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:intl/intl.dart';
 
 /// Wheels side by side with one band behind the chosen row.
 class _Wheels extends StatelessWidget {
@@ -24,7 +26,10 @@ class _Wheels extends StatelessWidget {
                 shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
               ),
             ),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: columns),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(height: 220, child: Row(children: columns)),
+            ),
           ],
         ),
       );
@@ -38,6 +43,7 @@ class _Column extends StatefulWidget {
     required this.label,
     required this.onChanged,
     this.width = 80,
+    this.loops = true,
   });
 
   final int count;
@@ -45,6 +51,7 @@ class _Column extends StatefulWidget {
   final String Function(int) label;
   final ValueChanged<int> onChanged;
   final double width;
+  final bool loops;
 
   @override
   State<_Column> createState() => _ColumnState();
@@ -68,7 +75,7 @@ class _ColumnState extends State<_Column> {
           itemExtent: AppSize.touch,
           diameterRatio: 4,
           squeeze: 1,
-          looping: widget.count > 2,
+          looping: widget.loops && widget.count > 2,
           selectionOverlay: null,
           onSelectedItemChanged: (i) {
             setState(() => _selected = i);
@@ -101,7 +108,7 @@ class _Buttons extends StatelessWidget {
   final String other;
   final VoidCallback onOther;
   final String main;
-  final VoidCallback onMain;
+  final VoidCallback? onMain;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -171,6 +178,46 @@ Future<SetTime?> showSetTimeSheet(
   );
 }
 
+/// Hour and minute, with AM and PM where the phone uses them.
+List<_Column> _clockColumns(
+  BuildContext context,
+  TimeOfDay time,
+  ValueChanged<TimeOfDay> onChanged, {
+  double width = 80,
+}) {
+  final twelveHours = !MediaQuery.alwaysUse24HourFormatOf(context);
+  return [
+    _Column(
+      key: const ValueKey('hour'),
+      width: width,
+      count: twelveHours ? 12 : 24,
+      initial: twelveHours ? time.hour % 12 : time.hour,
+      label: (i) => twelveHours ? '${i == 0 ? 12 : i}' : _two(i),
+      onChanged: (i) => onChanged(time.replacing(hour: twelveHours ? i + (time.hour >= 12 ? 12 : 0) : i)),
+    ),
+    _Column(
+      key: const ValueKey('minute'),
+      width: width,
+      count: 60,
+      initial: time.minute,
+      label: _two,
+      onChanged: (i) => onChanged(time.replacing(minute: i)),
+    ),
+    if (twelveHours)
+      _Column(
+        key: const ValueKey('half'),
+        width: width,
+        count: 2,
+        initial: time.hour ~/ 12,
+        label: (i) => i == 0 ? 'AM' : 'PM',
+        onChanged: (i) => onChanged(time.replacing(hour: time.hour % 12 + i * 12)),
+      ),
+  ];
+}
+
+/// "0 min", "1 h 5 min": a length the wheels can make, so no seconds.
+String formatMinutes(Duration length) => length.inMinutes < 1 ? '0 min' : formatLength(length);
+
 /// The start that a clock time means: a time later than [now] was yesterday,
 /// for a workout that began before midnight.
 DateTime startAt(TimeOfDay time, DateTime now) {
@@ -180,7 +227,6 @@ DateTime startAt(TimeOfDay time, DateTime now) {
 
 /// Changes when the workout started. Null when closed.
 Future<DateTime?> showStartTimeSheet(BuildContext context, DateTime start) {
-  final twelveHours = !MediaQuery.alwaysUse24HourFormatOf(context);
   var hour = start.hour;
   var minute = start.minute;
   return showAppSheet<DateTime>(
@@ -191,8 +237,7 @@ Future<DateTime?> showStartTimeSheet(BuildContext context, DateTime start) {
         builder: (sheetContext, setState) {
           final now = DateTime.now();
           final picked = startAt(TimeOfDay(hour: hour, minute: minute), now);
-          final length = now.difference(picked);
-          final time = length.inHours > 0 ? '${length.inHours} h ${length.inMinutes % 60} min' : '${length.inMinutes} min';
+          final time = formatMinutes(now.difference(picked));
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -202,30 +247,11 @@ Future<DateTime?> showStartTimeSheet(BuildContext context, DateTime start) {
               ),
               const SizedBox(height: 16),
               _Wheels(
-                columns: [
-                  _Column(
-                    key: const ValueKey('hour'),
-                    count: twelveHours ? 12 : 24,
-                    initial: twelveHours ? hour % 12 : hour,
-                    label: (i) => twelveHours ? '${i == 0 ? 12 : i}' : _two(i),
-                    onChanged: (i) => setState(() => hour = twelveHours ? i + (hour >= 12 ? 12 : 0) : i),
-                  ),
-                  _Column(
-                    key: const ValueKey('minute'),
-                    count: 60,
-                    initial: minute,
-                    label: _two,
-                    onChanged: (i) => setState(() => minute = i),
-                  ),
-                  if (twelveHours)
-                    _Column(
-                      key: const ValueKey('half'),
-                      count: 2,
-                      initial: hour ~/ 12,
-                      label: (i) => i == 0 ? 'AM' : 'PM',
-                      onChanged: (i) => setState(() => hour = hour % 12 + i * 12),
-                    ),
-                ],
+                columns: _clockColumns(
+                  context,
+                  TimeOfDay(hour: hour, minute: minute),
+                  (time) => setState(() => (hour, minute) = (time.hour, time.minute)),
+                ),
               ),
               _Buttons(
                 other: 'Cancel',
@@ -240,3 +266,128 @@ Future<DateTime?> showStartTimeSheet(BuildContext context, DateTime start) {
     ],
   );
 }
+
+/// Changes [value] with wheels, and says what the choice means. Null when
+/// closed or not changed, so that seconds no wheel shows are not lost.
+Future<T?> _showValueSheet<T extends Object>(
+  BuildContext context, {
+  required String title,
+  required T value,
+  required String Function(T) explain,
+  required List<_Column> Function(BuildContext, T, ValueChanged<T>) columns,
+  bool Function(T)? isAllowed,
+}) async {
+  var picked = value;
+  final saved = await showAppSheet<bool>(
+    context,
+    title: title,
+    children: (_) => [
+      StatefulBuilder(
+        builder: (sheetContext, setState) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(explain(picked), style: AppText.secondary.copyWith(color: context.palette.secondary)),
+            const SizedBox(height: 16),
+            _Wheels(columns: columns(context, picked, (v) => setState(() => picked = v))),
+            _Buttons(
+              other: 'Cancel',
+              onOther: () => Navigator.pop(sheetContext),
+              main: 'Save',
+              onMain: isAllowed?.call(picked) ?? true ? () => Navigator.pop(sheetContext, true) : null,
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+  return saved == true && picked != value ? picked : null;
+}
+
+/// The day and time a finished workout started; its [length] stays.
+Future<DateTime?> showStartDaySheet(BuildContext context, DateTime start, Duration length) {
+  const daysBack = 365;
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  DateTime dayAt(int i) => DateTime(today.year, today.month, today.day - daysBack + i);
+  final startDay = DateTime(start.year, start.month, start.day);
+  // By calendar day; a difference in hours would be wrong when clocks change.
+  final first = List.generate(daysBack + 1, (i) => i).lastWhere((i) => !dayAt(i).isAfter(startDay), orElse: () => 0);
+  return _showValueSheet<DateTime>(
+    context,
+    title: 'Workout started at',
+    value: start,
+    isAllowed: (picked) => !picked.isAfter(now),
+    explain: (picked) => picked.isAfter(now)
+        ? 'This time is later than now.'
+        : 'The duration stays ${formatLength(length)}. The end moves too.',
+    columns: (context, picked, onChanged) => [
+      _Column(
+        key: const ValueKey('day'),
+        width: 136,
+        count: daysBack + 1,
+        loops: false,
+        initial: first,
+        label: (i) => i == daysBack ? 'Today' : DateFormat('EEE, MMM d').format(dayAt(i)),
+        onChanged: (i) {
+          final day = dayAt(i);
+          onChanged(DateTime(day.year, day.month, day.day, picked.hour, picked.minute));
+        },
+      ),
+      ..._clockColumns(
+        context,
+        TimeOfDay.fromDateTime(picked),
+        (t) => onChanged(DateTime(picked.year, picked.month, picked.day, t.hour, t.minute)),
+        width: 64,
+      ),
+    ],
+  );
+}
+
+/// The end that a clock time means: before or at [start] is the next day.
+DateTime endAt(TimeOfDay time, DateTime start) {
+  final sameDay = DateTime(start.year, start.month, start.day, time.hour, time.minute);
+  return sameDay.isAfter(start)
+      ? sameDay
+      : DateTime(start.year, start.month, start.day + 1, time.hour, time.minute);
+}
+
+/// When a finished workout ended; its [start] stays.
+Future<DateTime?> showEndTimeSheet(BuildContext context, DateTime start, DateTime end) => _showValueSheet<DateTime>(
+      context,
+      title: 'Workout ended at',
+      value: end,
+      explain: (picked) => '${DateUtils.isSameDay(start, picked) ? '' : 'The next day. '}'
+          'Duration: ${formatLength(picked.difference(start))}',
+      columns: (context, picked, onChanged) => _clockColumns(
+        context,
+        TimeOfDay.fromDateTime(picked),
+        (t) => onChanged(endAt(t, start)),
+      ),
+    );
+
+/// How long a finished workout was.
+Future<Duration?> showLengthSheet(BuildContext context, Duration length) => _showValueSheet<Duration>(
+      context,
+      title: 'Workout duration',
+      value: length,
+      isAllowed: (picked) => picked > Duration.zero,
+      explain: (_) => 'The end changes, the start stays.',
+      columns: (context, picked, onChanged) => [
+        _Column(
+          key: const ValueKey('hours'),
+          width: 100,
+          count: 24,
+          initial: picked.inHours % 24,
+          label: (i) => '$i h',
+          onChanged: (i) => onChanged(Duration(hours: i, minutes: picked.inMinutes % 60)),
+        ),
+        _Column(
+          key: const ValueKey('minutes'),
+          width: 100,
+          count: 60,
+          initial: picked.inMinutes % 60,
+          label: (i) => '$i min',
+          onChanged: (i) => onChanged(Duration(hours: picked.inHours % 24, minutes: i)),
+        ),
+      ],
+    );

@@ -12,7 +12,7 @@ import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
-import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/discard_workout_dialog.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
@@ -68,6 +68,8 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
       showAppMessage(context, 'Nothing to save yet. Tick or fill in a set first.', bottom: _messageBottom);
       return;
     }
+    // An Undo from before must not change what is being saved.
+    ScaffoldMessenger.of(context).clearSnackBars();
     context.push('/save_workout');
   }
 
@@ -165,7 +167,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final barHeight = 12 + AppSize.mainButton + MediaQuery.viewPaddingOf(context).bottom.clamp(AppSize.margin, 34.0);
+    final barHeight = BottomActionBar.heightOf(context);
     _messageBottom = typing ? AppSize.margin : barHeight + 8;
 
     return PopScope(
@@ -205,7 +207,6 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                               right: 0,
                               bottom: 0,
                               child: _BottomBar(
-                                height: barHeight,
                                 onExercises: _openExercises,
                                 onAdd: exercises.isEmpty ? _addExercise : null,
                               ),
@@ -393,9 +394,8 @@ class _Header extends StatelessWidget {
 /// The bar at the bottom. What it offers follows the moment: the exercises
 /// and a rest, the rest that runs, or the timed set that runs.
 class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.height, required this.onExercises, this.onAdd});
+  const _BottomBar({required this.onExercises, this.onAdd});
 
-  final double height;
   final VoidCallback onExercises;
 
   /// Set while there are no exercises: then this is the only choice.
@@ -403,21 +403,8 @@ class _BottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const BottomFade(),
-        Container(
-          height: height,
-          alignment: Alignment.topCenter,
-          color: context.palette.page,
-          padding: const EdgeInsets.fromLTRB(AppSize.margin, 12, AppSize.margin, 0),
-          child: SizedBox(
-            height: AppSize.mainButton,
-            child: ListenableBuilder(listenable: RestTimerNotifier(), builder: _buildContent),
-          ),
-        ),
-      ],
+    return BottomActionBar(
+      child: ListenableBuilder(listenable: RestTimerNotifier(), builder: _buildContent),
     );
   }
 

@@ -1,5 +1,6 @@
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 /// The one place that decides what a personal record (PR) is.
@@ -50,6 +51,22 @@ class PrTracker {
         // Pre-v11 timed sets kept seconds in `weight`.
         seconds: log.time ?? log.weight.toInt(),
       );
+
+  /// What a set that beats all sets so far is: "Your heaviest yet, 2.5 kg
+  /// more", "Your most reps at 70 kg". Ask before [add]ing it.
+  String recordText({double weight = 0, int reps = 0, int seconds = 0}) {
+    T top<T extends num>(T Function(({double weight, int amount})) of, T none) =>
+        _best.map(of).fold(none, (m, v) => v > m ? v : m);
+    switch (variant) {
+      case LogSetCardVariant.timed:
+        return 'Your longest yet, ${formatSecondsMore(seconds - top((b) => b.amount, 0))} more';
+      case LogSetCardVariant.bodyweight:
+        return 'Your most reps yet, ${reps - top((b) => b.amount, 0)} more';
+      case LogSetCardVariant.weighted:
+        final more = weight - top((b) => b.weight, 0.0);
+        return more > 0 ? 'Your heaviest yet, ${formatWeight(more)} kg more' : 'Your most reps at ${formatWeight(weight)} kg';
+    }
+  }
 
   PrTracker copy() => PrTracker(variant).._best.addAll(_best);
 }

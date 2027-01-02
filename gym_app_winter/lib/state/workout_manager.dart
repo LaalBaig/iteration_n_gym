@@ -289,6 +289,14 @@ class WorkoutManager extends ChangeNotifier {
     return count;
   }
 
+  /// Sets that would not be saved now: not done, or without numbers.
+  int get openSetsCount =>
+      _activeExercises.fold(0, (sum, e) => sum + _setsOf(e.name).length) - completedSetsCount;
+
+  /// Sets that count because their numbers were typed, without a tick.
+  int get untickedSetsCount => _workoutLogs.entries.fold(
+      0, (sum, e) => sum + e.value.where((s) => s['isCompleted'] != 1 && _isSetLogged(e.key, s)).length);
+
   List<String> get completedExerciseNames {
     final list = <String>[];
     for (var entry in _workoutLogs.entries) {

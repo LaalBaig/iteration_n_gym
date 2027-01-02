@@ -124,17 +124,8 @@ class AppRouter {
         builder: (context, state) => const SaveWorkoutScreen(),
       ),
       GoRoute(
-        path: '/workout_summary',
-        builder: (context, state) {
-          final extra = state.extra as Map<String, dynamic>? ?? {};
-          return WorkoutSummaryScreen(
-            workoutId: extra['workoutId'] ?? '',
-            duration: extra['duration'] ?? '',
-            exerciseCount: extra['exerciseCount'] ?? 0,
-            setsCount: extra['setsCount'] ?? 0,
-            exercises: List<String>.from(extra['exercises'] ?? []),
-          );
-        },
+        path: '/workout_summary/:workoutId',
+        builder: (context, state) => WorkoutSummaryScreen(workoutId: state.pathParameters['workoutId']!),
       ),
       GoRoute(
         path: '/workout_history',

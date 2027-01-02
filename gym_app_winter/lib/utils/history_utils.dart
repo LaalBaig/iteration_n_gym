@@ -81,6 +81,39 @@ String formatClock(int seconds) {
   return hours > 0 ? '$hours:${two(minutes)}:${two(seconds % 60)}' : '$minutes:${two(seconds % 60)}';
 }
 
+/// "24 min", "1 h 5 min"; seconds only when there is not one full minute.
+String formatLength(Duration length) {
+  if (length.inMinutes < 1) return '${length.inSeconds} sec';
+  final minutes = length.inMinutes % 60;
+  if (length.inHours == 0) return '$minutes min';
+  return minutes == 0 ? '${length.inHours} h' : '${length.inHours} h $minutes min';
+}
+
+/// "5 sec", "1:05 min": how much longer.
+String formatSecondsMore(int seconds) => seconds < 60 ? '$seconds sec' : '${formatClock(seconds)} min';
+
+/// Seconds of a timed set; before v11 they were kept in `weight`.
+int loggedSeconds(ExerciseLog log) => log.time ?? log.weight.toInt();
+
+/// All sets of one exercise in a line: "80 kg × 8, 7 · 82.5 kg × 6",
+/// "10, 9, 8 reps", "1:00, 0:55".
+String formatSetsLine(List<ExerciseLog> logs, LogSetCardVariant variant) {
+  switch (variant) {
+    case LogSetCardVariant.timed:
+      return [for (final l in logs) formatClock(loggedSeconds(l))].join(', ');
+    case LogSetCardVariant.bodyweight:
+      final one = logs.length == 1 && logs.first.reps == 1;
+      return '${[for (final l in logs) '${l.reps}'].join(', ')} ${one ? 'rep' : 'reps'}';
+    case LogSetCardVariant.weighted:
+      final parts = <({double weight, List<int> reps})>[];
+      for (final l in logs) {
+        if (parts.isEmpty || parts.last.weight != l.weight) parts.add((weight: l.weight, reps: []));
+        parts.last.reps.add(l.reps);
+      }
+      return [for (final part in parts) '${formatWeight(part.weight)} kg × ${part.reps.join(', ')}'].join(' · ');
+  }
+}
+
 String _mmss(int seconds) =>
     '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 

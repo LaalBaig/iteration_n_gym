@@ -16,8 +16,8 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 |---|---|---|
 | Workout tab | **Built.** Agreed: purple, text link. Redrawn with the one system | `N1`, new user `N2` (before: `H1-Link`, `H3-New-User`) |
 | Active workout | **Built.** Agreed. Its set rows are also in the exercise page, the routine editor and the past-workout editor | `N14` for the screen and its bottom bar; `N15` for the exercise list; `N13` for the target and start time sheets; `N6` options; `N7` no exercises yet (before: `W1` to `W5`, `N3` to `N5`, `N9` to `N12`) |
-| Save workout | Agreed | `N13-Save` |
-| New record, and workout summary (FT-31) | Agreed | `N16`, `N17` |
+| Save workout | **Built.** Agreed | `N13-Save` |
+| New record, and workout summary (FT-31) | **Built.** Agreed | `N16`, `N17` |
 | Stats tab (FT-29) | Agreed | `N8` (before: `X1` to `X6`) |
 | Exercise page (FT-30) | Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | History, and one past workout (view, edit, delete) | Agreed | `N18`, `N19` |
@@ -80,6 +80,10 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Heatmap steps:** 1 to 7 sets in a day, 8 to 15, 16 or more.
 - **History tile without a streak:** "2 days this week", or the number of workouts when this week is empty.
 - **Records this month:** an exercise counts once per workout, and not in its first workout (decision 24).
+- **Save workout, start:** the sheet has a day wheel too (up to one year back). The drawing shows only the clock, but the app could change the day already. A start later than now cannot be saved.
+- **Summary title "Weekly goal reached":** only for the workout that reaches it, not for a fourth day.
+- **Summary, "This week":** not shown for a workout that is entered for another week.
+- **"Better than last time":** a heavier top set; or more reps in total, when the top weight is not lower and the volume is higher; or a longer total time.
 - **Delete a routine:** no question first; "Undo" shows, as for exercises (decision 31).
 
 ## Proposed, not confirmed

@@ -76,8 +76,8 @@ Top-level UI pages, one per route. Full list:
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
 - **`active_workout_screen.dart`**: The live workout session view: header with the running time, all exercise cards, and a bottom bar that follows the moment (exercises + rest, running rest, running timed set).
 - **`add_exercise_screen.dart`**: Search and add exercises to an active workout.
-- **`workout_summary_screen.dart`**: Post-workout review shown after finishing.
-- **`save_workout_screen.dart`**: Intermediate screen for naming/saving a workout.
+- **`workout_summary_screen.dart`**: After saving: records, this week, what was better, totals. Rules in `utils/workout_summary.dart`.
+- **`save_workout_screen.dart`**: What will be saved, start, end and duration, and a description.
 - **`workout_history_screen.dart`**: Past workouts list with search, period filter and month headers. Also exports `confirmAndDeleteWorkout()`.
 - **`exercise_notes_screen.dart`**: `/exercise_notes/:exerciseName`, every note on one exercise, newest first (tiles open the workout).
 - **`workout_detail_screen.dart`**: One past workout; read-only view plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise?mode=routine`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
@@ -94,6 +94,8 @@ Reusable UI components. Organized by concern:
 
 **Active Workout / Logging**
 - `log_set_card.dart`: Set-logging form with weighted / bodyweight / timed variants (`LogSetCardVariant`).
+- `bottom_action_bar.dart`: Fixed bar for a page's main button, and `ActionPage` (page with that bar).
+- `pop_in.dart`: The small jump of a reward; still with "reduce motion".
 - `swipe_to_remove.dart`: Set row that slides left to show "Remove".
 - `wheel_sheets.dart`: Sheets with wheels: target / time of a timed set, start time of the workout.
 - `rest_timer_button.dart`: (exercise page) Interactive button for starting/stopping the rest timer.

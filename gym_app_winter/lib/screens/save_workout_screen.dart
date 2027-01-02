@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/discard_workout_dialog.dart';
+import 'package:gym_app_winter/widgets/wheel_sheets.dart';
+import 'package:intl/intl.dart';
 
+/// The last look before a workout is saved: what counts, when it was, and a
+/// description.
 class SaveWorkoutScreen extends StatefulWidget {
   const SaveWorkoutScreen({super.key});
 
@@ -14,588 +24,248 @@ class SaveWorkoutScreen extends StatefulWidget {
 }
 
 class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
-  final TextEditingController _descriptionController = TextEditingController();
+  final _manager = WorkoutManager();
+  final _description = TextEditingController();
 
-  // Start comes from when the workout was started; end is fixed at the moment
-  // this screen opens. Editing start shifts the whole session (keeping its
-  // length), editing end or duration changes the length.
-  late DateTime _start;
-  late DateTime _end;
+  // The end is the moment this page opened. Changing the start moves the whole
+  // workout; changing the end or the duration changes how long it was.
+  late DateTime _end = DateTime.now();
+  late DateTime _start = _manager.startTime ?? _end;
 
-  int get _durationSeconds => _end.difference(_start).inSeconds;
-
-  @override
-  void initState() {
-    super.initState();
-    _end = DateTime.now();
-    _start = WorkoutManager().startTime ?? _end;
-  }
+  // Read once: saving empties the workout while this page still shows.
+  late final int _sets = _manager.completedSetsCount;
+  late final double _volume = _manager.totalVolume;
+  late final int _open = _manager.openSetsCount;
+  late final int _unticked = _manager.untickedSetsCount;
+  bool _saving = false;
 
   @override
   void dispose() {
-    _descriptionController.dispose();
+    _description.dispose();
     super.dispose();
   }
 
-  Future<void> _selectDateTime(BuildContext context) async {
-    final initialDate = _start;
+  Future<void> _editStart() async {
+    FocusScope.of(context).unfocus();
+    final length = _end.difference(_start);
+    final start = await showStartDaySheet(context, _start, length);
+    if (start == null || !mounted) return;
+    setState(() {
+      _start = start;
+      _end = start.add(length);
+    });
+  }
 
-    final DateTime? pickedDate = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: Theme.of(context).colorScheme.primary,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
+  Future<void> _editEnd() async {
+    FocusScope.of(context).unfocus();
+    final end = await showEndTimeSheet(context, _start, _end);
+    if (end != null && mounted) setState(() => _end = end);
+  }
 
-    if (pickedDate != null) {
-      if (!context.mounted) return;
-      final TimeOfDay? pickedTime = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay.fromDateTime(initialDate),
-        builder: (context, child) {
-          return Theme(
-            data: Theme.of(context).copyWith(
-              colorScheme: Theme.of(context).colorScheme.copyWith(
-                primary: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            child: child!,
-          );
-        },
+  Future<void> _editLength() async {
+    FocusScope.of(context).unfocus();
+    final length = await showLengthSheet(context, _end.difference(_start));
+    if (length != null && mounted) setState(() => _end = _start.add(length));
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final description = _description.text.trim();
+    try {
+      final id = await _manager.finishWorkout(
+        exerciseOrder: [for (final e in _manager.activeExercises) e.name],
+        customStartTime: _start,
+        customEndTime: _end,
+        description: description.isEmpty ? null : description,
       );
-
-      if (pickedTime != null) {
-        final length = _end.difference(_start);
-        setState(() {
-          _start = DateTime(
-            pickedDate.year,
-            pickedDate.month,
-            pickedDate.day,
-            pickedTime.hour,
-            pickedTime.minute,
-          );
-          _end = _start.add(length);
-        });
-      }
+      if (mounted) context.pushReplacement('/workout_summary/$id');
+    } catch (e) {
+      debugPrint('Saving the workout failed: $e');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showAppMessage(
+        context,
+        'The workout could not be saved. Try again.',
+        bottom: BottomActionBar.heightOf(context) + 8,
+      );
     }
   }
 
-  void _showDurationPickerDialog(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final currentTotalSeconds = _durationSeconds;
-    final currentHours = currentTotalSeconds ~/ 3600;
-    final currentMinutes = (currentTotalSeconds % 3600) ~/ 60;
-    final currentSeconds = currentTotalSeconds % 60;
-
-    final hoursController = TextEditingController(text: currentHours.toString());
-    final minutesController = TextEditingController(text: currentMinutes.toString());
-    final secondsController = TextEditingController(text: currentSeconds.toString());
-
-    showDialog(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          backgroundColor: colorScheme.surface,
-          surfaceTintColor: Colors.transparent,
-          title: Text(
-            "Adjust Duration",
-            style: TextStyle(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Hours Field
-                  SizedBox(
-                    width: 50,
-                    child: TextField(
-                      controller: hoursController,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      maxLength: 2,
-                      decoration: InputDecoration(
-                        counterText: "",
-                        labelText: "Hr",
-                        labelStyle: TextStyle(color: colorScheme.onSurfaceVariant),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: colorScheme.outlineVariant),
-                        ),
-                        focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: colorScheme.primary),
-                        ),
-                      ),
-                      style: TextStyle(color: colorScheme.onSurface, fontSize: ResponsiveHelper.sp(18)),
-                    ),
-                  ),
-                  SizedBox(width: ResponsiveHelper.w(8)),
-                  Text(
-                    ":",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(24),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  SizedBox(width: ResponsiveHelper.w(8)),
-                  // Minutes Field
-                  SizedBox(
-                    width: 50,
-                    child: TextField(
-                      controller: minutesController,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      maxLength: 2,
-                      decoration: InputDecoration(
-                        counterText: "",
-                        labelText: "Min",
-                        labelStyle: TextStyle(color: colorScheme.onSurfaceVariant),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: colorScheme.outlineVariant),
-                        ),
-                        focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: colorScheme.primary),
-                        ),
-                      ),
-                      style: TextStyle(color: colorScheme.onSurface, fontSize: ResponsiveHelper.sp(18)),
-                    ),
-                  ),
-                  SizedBox(width: ResponsiveHelper.w(8)),
-                  Text(
-                    ":",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(24),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  SizedBox(width: ResponsiveHelper.w(8)),
-                  // Seconds Field
-                  SizedBox(
-                    width: 50,
-                    child: TextField(
-                      controller: secondsController,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      maxLength: 2,
-                      decoration: InputDecoration(
-                        counterText: "",
-                        labelText: "Sec",
-                        labelStyle: TextStyle(color: colorScheme.onSurfaceVariant),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: colorScheme.outlineVariant),
-                        ),
-                        focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: colorScheme.primary),
-                        ),
-                      ),
-                      style: TextStyle(color: colorScheme.onSurface, fontSize: ResponsiveHelper.sp(18)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(
-                "Cancel",
-                style: TextStyle(color: colorScheme.onSurfaceVariant),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                final hr = int.tryParse(hoursController.text) ?? 0;
-                final min = int.tryParse(minutesController.text) ?? 0;
-                final sec = int.tryParse(secondsController.text) ?? 0;
-                final total = (hr * 3600) + (min * 60) + sec;
-                if (total > 0) {
-                  setState(() => _end = _start.add(Duration(seconds: total)));
-                }
-                Navigator.pop(dialogContext);
-              },
-              child: Text(
-                "Save",
-                style: TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+  Future<void> _discard() async {
+    FocusScope.of(context).unfocus();
+    if (await showDiscardWorkoutDialog(context) != true) return;
+    await _manager.discardWorkout();
+    if (mounted) context.go('/');
   }
 
-
-
-  Future<void> _selectEndTime(BuildContext context) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_end),
-      helpText: "WORKOUT ENDED AT",
-    );
-    if (picked == null) return;
-    var end = DateTime(_start.year, _start.month, _start.day, picked.hour, picked.minute);
-    // An end earlier than the start means the session ran past midnight.
-    if (!end.isAfter(_start)) end = end.add(const Duration(days: 1));
-    setState(() => _end = end);
-  }
+  String _clock(DateTime t) => TimeOfDay.fromDateTime(t).format(context);
+  String _dayAndClock(DateTime t) => '${DateFormat('EEE, MMM d').format(t)}, ${_clock(t)}';
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final manager = WorkoutManager();
-
-    // Formatting duration as Xmin or Xh Ymin
-    final totalSeconds = _durationSeconds;
-    final durationHours = totalSeconds ~/ 3600;
-    final durationMinutes = (totalSeconds % 3600) ~/ 60;
-    final durationStr = durationHours > 0
-        ? "${durationHours}h ${durationMinutes}min"
-        : "${durationMinutes}min";
-
-    final formattedStart = DateFormat('EEE d MMM, h:mm a').format(_start);
-    final sameDay = DateUtils.isSameDay(_start, _end);
-    final formattedEnd = DateFormat(sameDay ? 'h:mm a' : 'EEE d MMM, h:mm a').format(_end);
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          "Save Workout",
-          style: TextStyle(
-            color: colorScheme.onSurface,
-            fontSize: ResponsiveHelper.sp(18),
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        centerTitle: true,
-        actions: [
-          Padding(
-            padding: EdgeInsets.only(right: 16.0),
-            child: SizedBox(
-              height: 36,
-              child: ElevatedButton(
-                onPressed: () async {
-                  final order = manager.activeExercises.map((e) => e.name).toList();
-
-                  final start = _start;
-                  final end = _end;
-
-                  // Format adjusted duration string for success page: Xh Ym Zs or Ym Zs or Zs
-                  final finalHours = totalSeconds ~/ 3600;
-                  final finalMinutes = (totalSeconds % 3600) ~/ 60;
-                  final finalSeconds = totalSeconds % 60;
-                  
-                  String durationSummaryStr;
-                  if (finalHours > 0) {
-                    durationSummaryStr = "${finalHours}h ${finalMinutes}m ${finalSeconds}s";
-                  } else if (finalMinutes > 0) {
-                    durationSummaryStr = "${finalMinutes}m ${finalSeconds}s";
-                  } else {
-                    durationSummaryStr = "${finalSeconds}s";
-                  }
-
-                  final summaryData = {
-                    'duration': durationSummaryStr,
-                    'exerciseCount': manager.completedExerciseNames.length,
-                    'setsCount': manager.completedSetsCount,
-                    'exercises': manager.completedExerciseNames,
-                  };
-
-                  // Finish and save to database with custom adjusted date and time and description
-                  final workoutId = await manager.finishWorkout(
-                    exerciseOrder: order,
-                    customStartTime: start,
-                    customEndTime: end,
-                    description: _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
-                  );
-                  summaryData['workoutId'] = workoutId;
-
-                  if (!context.mounted) return;
-
-                  // Navigate to the success screen
-                  context.pushReplacement('/workout_summary', extra: summaryData);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colorScheme.primary,
-                  elevation: 0,
-                  shadowColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
-                  ),
-                  padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(16)),
-                ),
-                child: Text(
-                  "Save",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: ResponsiveHelper.sp(15),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+    final p = context.palette;
+    return PopScope(
+      canPop: !_saving,
+      child: ActionPage(
+      onBack: _saving ? null : () => context.pop(),
+      button: AppButton(
+        label: 'Save workout',
+        kind: AppButtonKind.main,
+        expand: true,
+        height: AppSize.mainButton,
+        onTap: _saving ? null : _save,
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24.0), vertical: ResponsiveHelper.h(16.0)),
+      children: [
+        Semantics(header: true, child: Text('Save workout', style: AppText.pageTitle)),
+        const SizedBox(height: 16),
+        AppCard(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Stats Row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  InkWell(
-                    onTap: () => _showDurationPickerDialog(context),
-                    borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
-                    child: Padding(
-                      padding: EdgeInsets.all(ResponsiveHelper.w(4.0)),
-                      child: _buildStatItem("Duration", durationStr, colorScheme.primary),
-                    ),
-                  ),
-                  _buildStatItem("Volume", "${manager.totalVolume.round()} kg", colorScheme.onSurface),
-                  _buildStatItem("Sets", manager.completedSetsCount.toString(), colorScheme.onSurface),
-                ],
-              ),
-              SizedBox(height: ResponsiveHelper.h(24)),
-              Divider(color: colorScheme.outlineVariant, thickness: 1, height: 1),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-              // Start / end (tappable to edit)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Expanded(child: _Total(number: '$_sets', label: _sets == 1 ? 'Set' : 'Sets')),
+                  const SizedBox(width: 16),
                   Expanded(
-                    child: _buildTimeField(
-                      label: "Start",
-                      value: formattedStart,
-                      icon: Icons.edit_calendar_outlined,
-                      onTap: () => _selectDateTime(context),
-                    ),
-                  ),
-                  SizedBox(width: ResponsiveHelper.w(12)),
-                  Expanded(
-                    child: _buildTimeField(
-                      label: "End",
-                      value: formattedEnd,
-                      icon: Icons.schedule,
-                      onTap: () => _selectEndTime(context),
-                    ),
+                    child: _volume > 0
+                        ? _Total(number: formatStatNumber(_volume), label: 'kg volume')
+                        : const SizedBox.shrink(),
                   ),
                 ],
               ),
-              SizedBox(height: ResponsiveHelper.h(24)),
-              Divider(color: colorScheme.outlineVariant, thickness: 1, height: 1),
-              SizedBox(height: ResponsiveHelper.h(24)),
-
-
-
-              // Description Section
-              Text(
-                "Description",
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(12),
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              SizedBox(height: ResponsiveHelper.h(8)),
-              TextField(
-                controller: _descriptionController,
-                maxLines: null,
-                keyboardType: TextInputType.multiline,
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(15),
-                  color: colorScheme.onSurface,
-                ),
-                decoration: InputDecoration(
-                  hintText: "How did your workout go? Leave some notes here...",
-                  hintStyle: TextStyle(
-                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                    fontSize: 15,
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              SizedBox(height: ResponsiveHelper.h(24)),
-              Divider(color: colorScheme.outlineVariant, thickness: 1, height: 1),
-              SizedBox(height: ResponsiveHelper.h(48)),
-
-              // Discard Button
-              Center(
-                child: TextButton(
-                  onPressed: () async {
-                    final confirm = await showDiscardWorkoutDialog(context);
-                    if (confirm == true) {
-                      if (!context.mounted) return;
-                      await manager.discardWorkout();
-                      if (context.mounted) {
-                        context.go('/');
-                      }
-                    }
-                  },
-                  child: Text(
-                    "Discard Workout",
-                    style: TextStyle(
-                      color: colorScheme.error,
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(height: ResponsiveHelper.h(24)),
+              if (_open > 0) ...[
+                const SizedBox(height: 12),
+                _Explanation(_open == 1
+                    ? '1 set is not done. It will not be saved.'
+                    : '$_open sets are not done. They will not be saved.'),
+              ],
+              if (_unticked > 0) ...[
+                SizedBox(height: _open > 0 ? 4 : 12),
+                _Explanation('${_unticked == 1 ? '1 set without a tick is' : '$_unticked sets without a tick are'}'
+                    ' saved, because you typed the numbers.'),
+              ],
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildTimeField({
-    required String label,
-    required String value,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(4.0), horizontal: ResponsiveHelper.w(4.0)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 16),
+        AppListCard(
           children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(12),
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
+            _TimeRow(label: 'Start', value: _dayAndClock(_start), onTap: _editStart),
+            _TimeRow(
+              label: 'End',
+              value: DateUtils.isSameDay(_start, _end) ? _clock(_end) : _dayAndClock(_end),
+              onTap: _editEnd,
             ),
-            SizedBox(height: ResponsiveHelper.h(4)),
-            Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-                SizedBox(width: ResponsiveHelper.w(6)),
-                Icon(icon, size: ResponsiveHelper.w(16), color: colorScheme.primary),
-              ],
-            ),
+            _TimeRow(label: 'Duration', value: formatLength(_end.difference(_start)), onTap: _editLength),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildStatItem(String label, String value, Color valueColor) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(12),
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
+        const SizedBox(height: 16),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(header: true, child: Text('Description', style: AppText.section)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _description,
+                minLines: 4,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                cursorColor: p.purple,
+                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.text),
+                decoration: InputDecoration(
+                  hintText: 'How did your workout go?',
+                  hintStyle: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
+                  filled: true,
+                  fillColor: p.field,
+                  contentPadding: const EdgeInsets.all(12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppSize.fieldRadius),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        SizedBox(height: ResponsiveHelper.h(4)),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(18),
-            fontWeight: FontWeight.bold,
-            color: valueColor,
+        const SizedBox(height: 16),
+        Center(
+          child: AppButton(
+            label: 'Discard workout',
+            kind: AppButtonKind.plain,
+            danger: true,
+            onTap: _saving ? null : _discard,
           ),
         ),
       ],
+    ),
     );
   }
 }
 
-class DashedBorderPainter extends CustomPainter {
-  final Color color;
-  final double strokeWidth;
-  final double dashWidth;
-  final double dashGap;
-  final double borderRadius;
+class _Total extends StatelessWidget {
+  const _Total({required this.number, required this.label});
 
-  DashedBorderPainter({
-    required this.color,
-    this.strokeWidth = 1.0,
-    this.dashWidth = 5.0,
-    this.dashGap = 3.0,
-    this.borderRadius = 8.0,
-  });
+  final String number;
+  final String label;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke;
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(fit: BoxFit.scaleDown, child: Text(number, style: AppText.pageTitle)),
+          Text(label, style: AppText.secondary.copyWith(height: 18 / 14, color: context.palette.secondary)),
+        ],
+      );
+}
 
-    final path = Path();
-    final rect = Rect.fromLTWH(0, 0, size.width, size.height);
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(borderRadius));
-    path.addRRect(rrect);
+class _Explanation extends StatelessWidget {
+  const _Explanation(this.text);
 
-    final dashPath = Path();
-    double distance = 0.0;
-    for (final pathMetric in path.computeMetrics()) {
-      while (distance < pathMetric.length) {
-        final len = dashWidth;
-        final isLast = distance + len >= pathMetric.length;
-        dashPath.addPath(
-          pathMetric.extractPath(distance, isLast ? pathMetric.length : distance + len),
-          Offset.zero,
-        );
-        distance += len + dashGap;
-      }
-    }
-    canvas.drawPath(dashPath, paint);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+      );
+}
+
+class _TimeRow extends StatelessWidget {
+  const _TimeRow({required this.label, required this.value, required this.onTap});
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return BouncingButton(
+      onTap: onTap,
+      semanticLabel: '$label $value, edit',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 8),
+        child: Row(
+          children: [
+            Text(label, style: AppText.row.copyWith(fontWeight: FontWeight.w400)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 20, color: p.secondary),
+          ],
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -18,6 +18,8 @@ import 'package:gym_app_winter/datamodel/exercise.dart' as model;
 import 'package:gym_app_winter/navigation/popup_observer.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
+import 'package:gym_app_winter/screens/save_workout_screen.dart';
+import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_theme.dart';
@@ -53,6 +55,7 @@ void main() {
     Widget home = const MainScreen(),
     Size size = const Size(390, 844),
     double textScale = 1,
+    Future<void> Function(AppDatabase db)? prepare,
     Future<void> Function()? act,
   }) async {
     tester.view.physicalSize = size * 2;
@@ -67,6 +70,7 @@ void main() {
     final copy = File('$_out/$name.sqlite')..writeAsBytesSync(File(_source).readAsBytesSync());
     final db = AppDatabase.forTesting(DatabaseConnection(NativeDatabase(copy), closeStreamsSynchronously: true));
     DatabaseService().db = db;
+    await tester.runAsync(() async => prepare?.call(db));
     MainScreen.activeTabNotifier.value = tab;
     PopupObserver.isOpen.value = false; // the picture before may have ended with a sheet
 
@@ -215,5 +219,64 @@ void main() {
         }));
     testWidgets('active small ${b.name}', (t) => active(t, 'small', () async => training(resting: true), size: const Size(320, 568)));
     testWidgets('active large text ${b.name}', (t) => active(t, 'large', () async => training(resting: true), textScale: 1.3));
+
+    // Save, new record, summary.
+    testWidgets('finish save ${b.name}', (t) => shot(t, 'save-${b.name}', brightness: b, home: const SaveWorkoutScreen(),
+        prepare: (_) async => training()));
+    for (final sheet in ['Start', 'End', 'Duration']) {
+      testWidgets('finish $sheet ${b.name}', (t) => shot(t, 'save-$sheet-${b.name}', brightness: b,
+          home: const SaveWorkoutScreen(), prepare: (_) async => training(), act: () async => t.tap(find.text(sheet))));
+    }
+    testWidgets('finish record ${b.name}', (t) => active(t, 'record', () async {
+          training();
+          WorkoutManager().addLogsForExercise('Bench Press', [
+            {'weight': 80, 'reps': 3, 'isCompleted': 1},
+            {'weight': 90, 'reps': 6, 'isCompleted': 0, 'isPrefilled': 1},
+            {'weight': 80, 'reps': 8, 'isCompleted': 0, 'isPrefilled': 1},
+          ]);
+          await settle(t);
+          await t.tap(find.byIcon(Icons.check_rounded).at(1));
+        }));
+
+    Future<void> saved(AppDatabase db, Map<String, List<(double, int, int?)>> exercises) async {
+      final now = DateTime.now();
+      await db.insertWorkout(WorkoutsCompanion.insert(
+        id: 'shot',
+        startTime: now.subtract(const Duration(minutes: 24)),
+        endTime: Value(now),
+        bodyweightKg: const Value(78),
+      ));
+      final rows = await db.getAllExercises();
+      for (final MapEntry(key: name, value: sets) in exercises.entries) {
+        for (final (i, (weight, reps, time)) in sets.indexed) {
+          await db.insertExerciseLog(ExerciseLogsCompanion.insert(
+            workoutId: 'shot',
+            exerciseId: Value(rows.where((e) => e.name == name).firstOrNull?.id),
+            exerciseName: name, setNumber: i + 1, weight: weight, reps: reps, time: Value(time),
+          ));
+        }
+      }
+    }
+
+    const summary = WorkoutSummaryScreen(workoutId: 'shot');
+    testWidgets('finish summary records ${b.name}', (t) => shot(t, 'summary-records-${b.name}', brightness: b, home: summary,
+        size: const Size(390, 1180),
+        prepare: (db) => saved(db, {
+              'Bench Press': [(80, 8, null), (80, 7, null), (90, 6, null)],
+              'Plank': [(0, 0, 65), (0, 0, 60)],
+              'Single Arm Half Kneeling Cable Lateral Raise': [(10, 12, null)],
+            })));
+    testWidgets('finish summary plain ${b.name}', (t) => shot(t, 'summary-plain-${b.name}', brightness: b, home: summary,
+        prepare: (db) => saved(db, {
+              'Barbell Row': [(40, 30, null), (40, 30, null), (40, 29, null), (40, 10, null)],
+              'Plank': [(0, 0, 40), (0, 0, 40)],
+            })));
+    testWidgets('finish summary first ${b.name}', (t) => shot(t, 'summary-first-${b.name}', brightness: b, home: summary,
+        size: const Size(320, 568), textScale: 1.2,
+        prepare: (db) async {
+          await db.delete(db.exerciseLogs).go();
+          await db.delete(db.workouts).go();
+          await saved(db, {'Squat': [(40, 10, null), (40, 10, null), (40, 8, null)]});
+        }));
   }
 }

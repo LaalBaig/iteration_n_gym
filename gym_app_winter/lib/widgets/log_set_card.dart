@@ -17,6 +17,7 @@ import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/confirm_log.dart';
+import 'package:gym_app_winter/widgets/pop_in.dart';
 import 'package:gym_app_winter/widgets/swipe_to_remove.dart';
 import 'package:gym_app_winter/widgets/wheel_sheets.dart';
 
@@ -180,6 +181,13 @@ class _LogSetCardState extends State<LogSetCard> {
   /// flashes up before there is something to compare with.
   PrTracker? _savedPrs;
 
+  /// A new record is celebrated once per exercise in a workout.
+  bool _celebrated = false;
+
+  /// The set that just became a record: gold for a few seconds.
+  _SetData? _celebrating;
+  Timer? _celebration;
+
   /// The live active-workout card (not the routine builder or the standalone
   /// "Log Exercise" page). Only here is a set's completion tracked per row —
   /// a tick (or stopping a timed set) completes it and starts the rest timer,
@@ -305,6 +313,7 @@ class _LogSetCardState extends State<LogSetCard> {
         set.isCompleted = stored[i]['isCompleted'] == 1;
       }
     });
+    _celebrateRecord();
   }
 
   /// A set was ticked, skipped, started or stopped from the notification.
@@ -351,12 +360,14 @@ class _LogSetCardState extends State<LogSetCard> {
         }
       }
     });
+    _celebrateRecord();
   }
 
   @override
   void dispose() {
     WorkoutManager().setTimersStopped.removeListener(_onSetTimersStopped);
     WorkoutManager().setsChangedOutside.removeListener(_onSetsChangedOutside);
+    _celebration?.cancel();
     for (final set in [..._sets, ..._removed]) {
       set.dispose();
     }
@@ -381,7 +392,11 @@ class _LogSetCardState extends State<LogSetCard> {
           .toList();
       final savedPrs = PrTracker(widget.variant);
       logs.forEach(savedPrs.addLog);
-      if (mounted) setState(() => _savedPrs = savedPrs);
+      if (mounted) {
+        setState(() => _savedPrs = savedPrs);
+        // Records from before this page was opened were celebrated then.
+        if (_prRows().isNotEmpty) _celebrated = true;
+      }
       if (logs.isNotEmpty) {
         final Map<String, List<ExerciseLog>> grouped = {};
         for (var log in logs) {
@@ -558,8 +573,35 @@ class _LogSetCardState extends State<LogSetCard> {
   }
 
   void _onSetCompleted() {
-    HapticFeedback.lightImpact();
+    if (!_celebrateRecord()) HapticFeedback.lightImpact();
     RestTimerNotifier().start();
+  }
+
+  /// Shows a record that was set just now. Returns whether there was one.
+  bool _celebrateRecord() {
+    if (!_isLiveWorkout || _celebrated) return false;
+    final row = _prRows().firstOrNull;
+    if (row == null) return false;
+    _celebrated = true;
+    HapticFeedback.heavyImpact();
+    final set = _sets[row];
+    final seconds = set.durationMs ~/ 1000;
+    final done = switch (widget.variant) {
+      LogSetCardVariant.weighted => '${formatWeight(set.weight)} kg × ${set.reps}',
+      LogSetCardVariant.bodyweight => '${set.reps} ${set.reps == 1 ? 'rep' : 'reps'}',
+      LogSetCardVariant.timed => formatClock(seconds),
+    };
+    showRecordMessage(
+      context,
+      title: 'New record: $done',
+      text: _savedPrs!.recordText(weight: set.weight, reps: set.reps, seconds: seconds),
+      bottom: widget.messageBottom,
+    );
+    setState(() => _celebrating = set);
+    _celebration = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _celebrating = null);
+    });
+    return true;
   }
 
   Future<void> _editTime(int index) async {
@@ -945,7 +987,12 @@ class _LogSetCardState extends State<LogSetCard> {
     final ticks = widget.showCheckmark;
     final done = ticks && set.isCompleted;
     // Full strength: done, typed, or next. In an editor every set is typed.
-    final ink = !ticks || done || set.isTyped || isNext ? p.text : p.secondary;
+    final celebrates = done && _celebrating == set;
+    final ink = celebrates
+        ? p.gold
+        : !ticks || done || set.isTyped || isNext
+            ? p.text
+            : p.secondary;
     final fill = done ? Colors.transparent : (!ticks || isNext ? p.raised : p.field);
     final hasPrevious = index < _previousLogs.length;
 
@@ -966,8 +1013,8 @@ class _LogSetCardState extends State<LogSetCard> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('${index + 1}', style: AppText.button.copyWith(height: 20 / 17, color: ink)),
-                  if (isRecord) Icon(Icons.star_rounded, size: 16, color: p.gold),
+                  Text('${index + 1}', style: AppText.button.copyWith(height: 20 / 17, color: celebrates ? p.text : ink)),
+                  if (isRecord && !celebrates) Icon(Icons.star_rounded, size: 16, color: p.gold),
                 ],
               ),
             ),
@@ -1067,13 +1114,16 @@ class _LogSetCardState extends State<LogSetCard> {
     final p = context.palette;
     final done = set.isCompleted;
     final plays = widget.variant == LogSetCardVariant.timed && !done && set.durationMs < 1000;
-    final (fill, color) = done
-        ? (p.purple, p.onPurple)
-        : set.isTyped
-            ? (p.field, p.purple)
-            : isNext
-                ? (p.raised, p.text)
-                : (p.field, p.secondary);
+    final celebrates = done && _celebrating == set;
+    final (fill, color) = celebrates
+        ? (p.gold, p.page)
+        : done
+            ? (p.purple, p.onPurple)
+            : set.isTyped
+                ? (p.field, p.purple)
+                : isNext
+                    ? (p.raised, p.text)
+                    : (p.field, p.secondary);
     final state = done
         ? 'done'
         : plays
@@ -1091,7 +1141,9 @@ class _LogSetCardState extends State<LogSetCard> {
           color: fill,
           shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
         ),
-        child: Icon(plays ? Icons.play_arrow_rounded : Icons.check_rounded, size: 24, color: color),
+        child: celebrates
+            ? PopIn(child: Icon(Icons.star_rounded, size: 28, color: color))
+            : Icon(plays ? Icons.play_arrow_rounded : Icons.check_rounded, size: 24, color: color),
       ),
     );
   }

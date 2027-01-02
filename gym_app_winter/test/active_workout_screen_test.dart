@@ -172,7 +172,7 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, find.text('Save'));
     // Not at 12 o'clock: there the wheel goes on in the same half of the day.
-    if (TimeOfDay.now().hourOfPeriod != 0) {
+    if (TimeOfDay.now().hour % 12 != 0) {
       expect(manager.elapsedSeconds ~/ 60, inInclusiveRange(60, 61));
     }
     await teardown(tester);

@@ -113,3 +113,35 @@ void showAppMessage(
       action: onUndo == null ? null : SnackBarAction(label: 'Undo', textColor: p.purple, onPressed: onUndo),
     ));
 }
+
+/// "New record: 82.5 kg × 6", in the same place as [showAppMessage].
+void showRecordMessage(BuildContext context, {required String title, required String text, required double bottom}) {
+  final p = context.palette;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 4),
+      elevation: 0,
+      backgroundColor: p.raised,
+      margin: EdgeInsets.fromLTRB(AppSize.margin, 0, AppSize.margin, bottom),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.all(Radius.circular(30))),
+      content: Row(
+        children: [
+          Icon(Icons.star_rounded, size: 28, color: p.gold),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppText.button.copyWith(color: p.text)),
+                Text(text, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ));
+}

@@ -111,6 +111,10 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.check_rounded).last);
     await tester.pump();
+    expect(last(), p.gold); // celebrated for a moment
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
     expect(last(), p.text);
     expect(star, findsOneWidget);
@@ -123,6 +127,29 @@ void main() {
       {'weight': 60, 'reps': 8, 'isCompleted': 1},
     ]);
     expect(star, findsNothing);
+    await teardown(tester);
+  });
+
+  testWidgets('a new record is celebrated, once per exercise', (tester) async {
+    await pumpCard(tester, 'Bench Press', LogSetCardVariant.weighted, [
+      {...routineSet(), 'weight': 52.5},
+      {...routineSet(), 'weight': 55},
+    ], past: pastSet('Bench Press', weight: 50, reps: 8));
+
+    await tester.tap(find.byIcon(Icons.check_rounded).first);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('New record: 52.5 kg × 8'), findsOneWidget);
+    expect(find.text('Your heaviest yet, 2.5 kg more'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1)); // it has slid in; now its time runs
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('New record'), findsNothing);
+    expect(star, findsOneWidget); // the small star stays
+
+    await tester.tap(find.byIcon(Icons.check_rounded).last);
+    await tester.pump(const Duration(seconds: 1));
+    expect(star, findsNWidgets(2));
+    expect(find.textContaining('New record'), findsNothing);
     await teardown(tester);
   });
 
@@ -382,7 +409,7 @@ void main() {
 
       expect(runningTime, findsNothing);
       expect(find.text('1:00'), findsOneWidget);
-      expect(star, findsOneWidget);
+      expect(find.text('New record: 1:00'), findsOneWidget);
       expect(stored()['time'], 60);
       await teardown(tester);
     });
