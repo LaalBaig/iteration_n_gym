@@ -11,6 +11,7 @@ import 'package:gym_app_winter/screens/workout_tab.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/utils/streak_utils.dart';
+import 'package:gym_app_winter/widgets/home_history_tile.dart';
 import 'package:gym_app_winter/widgets/training_heatmap.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -102,6 +103,19 @@ void main() {
       await teardown(tester);
     });
   }
+
+  testWidgets('the text for new users does not flash by while the history loads', (tester) async {
+    await tester.runAsync(() => seed(withData: true));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: WorkoutsTab())));
+    expect(find.byType(TrainingHeatmap), findsOneWidget);
+    expect(find.textContaining('Your training days show here.', findRichText: true), findsNothing);
+    final height = tester.getSize(find.byType(HomeHistoryTile)).height;
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 week streak', findRichText: true), findsOneWidget);
+    expect(tester.getSize(find.byType(HomeHistoryTile)).height, height);
+    await teardown(tester);
+  });
 
   testWidgets('a new user sees what the tile is for, and can add a ready-made routine', (tester) async {
     await pumpHome(tester, withData: false);

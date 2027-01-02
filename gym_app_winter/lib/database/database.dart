@@ -1022,9 +1022,14 @@ class AppDatabase extends _$AppDatabase {
   /// Adds routines (maps as in `readyMadeRoutines`), all or nothing, and
   /// returns their ids.
   Future<List<String>> insertRoutines(List<Map<String, dynamic>> added) => transaction(() async {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        // Counted on: two routines can be added within one millisecond.
-        final ids = [for (var i = 0; i < added.length; i++) '${now + i}'];
+        // The time, or the next free number: two can be added in a millisecond.
+        final taken = {for (final r in await select(routines).get()) r.id};
+        var id = DateTime.now().millisecondsSinceEpoch;
+        final ids = <String>[];
+        while (ids.length < added.length) {
+          if (taken.add('$id')) ids.add('$id');
+          id++;
+        }
         for (final (i, routine) in added.indexed) {
           await into(routines).insert(RoutinesCompanion.insert(id: ids[i], title: routine['title'] as String));
           await _insertRoutineExercises(ids[i], routine['exercises'] as List<Map<String, dynamic>>);

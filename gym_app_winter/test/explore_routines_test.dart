@@ -82,4 +82,13 @@ void main() {
     expect(find.bySemanticsLabel('Add Leg Day to your routines'), findsOneWidget);
     await close(tester);
   });
+
+  test('many routines added in the same moment each get their own id', () async {
+    final db = AppDatabase.forTesting(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+    final ids = {
+      for (var i = 0; i < 50; i++) ...await db.insertRoutines(readyMadeRoutines.take(3).toList()),
+    };
+    expect(ids, hasLength(150));
+    await db.close();
+  });
 }

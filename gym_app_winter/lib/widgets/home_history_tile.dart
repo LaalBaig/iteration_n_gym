@@ -15,6 +15,7 @@ class HomeHistoryTile extends StatelessWidget {
     required this.workoutCount,
     required this.recordsThisMonth,
     this.goals = const WeeklyGoals(),
+    this.isLoading = false,
     required this.now,
     required this.onTap,
   });
@@ -23,6 +24,9 @@ class HomeHistoryTile extends StatelessWidget {
   final int workoutCount;
   final int recordsThisMonth;
   final WeeklyGoals goals;
+
+  /// Not known yet: only the squares, or the text for new users would flash by.
+  final bool isLoading;
   final DateTime now;
   final VoidCallback onTap;
 
@@ -30,6 +34,7 @@ class HomeHistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final heatmap = TrainingHeatmap(setsByDay: setsByDay, now: now);
     final p = context.palette;
+    if (isLoading) return AppCard(child: Row(children: [heatmap]));
     if (setsByDay.isEmpty) {
       return AppCard(
         child: Row(

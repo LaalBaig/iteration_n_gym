@@ -68,7 +68,7 @@ Handles all routing logic.
 
 ### 7. `screens/`
 Top-level UI pages, one per route. Full list:
-- **`splash_screen.dart`**: Animated logo splash; decides between onboarding and the main shell.
+- **`splash_screen.dart`**: The icon while the app starts, in the same place as on the iOS launch screen (`LaunchScreen.storyboard`, `LaunchImage`, `LaunchBackground`); decides between onboarding and the main shell.
 - **`onboarding_screen.dart`**: First launch: name and body weight (can be skipped), weekly goal, then the empty week. Saved after the goal.
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
 - **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.

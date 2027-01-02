@@ -211,6 +211,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
             valueListenable: WeeklyGoal.goals,
             builder: (context, goals, _) => HomeHistoryTile(
             goals: goals,
+            isLoading: !snapshot.hasData,
             setsByDay: setsByDay,
             workoutCount: {for (final l in logs) l.workout.id}.length,
             recordsThisMonth: recordsSince(logs, DateTime(now.year, now.month)),

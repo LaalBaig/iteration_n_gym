@@ -121,6 +121,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Onboarding, small phone:** no icon, because the keyboard needs the room.
 - **Onboarding, saving:** everything is saved after the weekly goal. If you close the app before that, the questions start again.
 - **Start of the app:** the purple glow behind the icon is gone here too, to match onboarding.
+- **Launch image (iPhone):** the app's icon on the page colour, light and dark, in place of the empty placeholder. The app's own start animation goes on from it. It follows the iPhone's appearance, not the one chosen in Profile, because iOS shows it before the app runs.
 
 ## Proposed, not confirmed
 
