@@ -38,6 +38,9 @@ class LogSetCard extends StatefulWidget {
   final LogSetCardVariant variant;
 
   final String? headerTitle;
+
+  /// A quiet line under [headerTitle].
+  final String? subtitle;
   final VoidCallback? onRemove;
   final VoidCallback? onReplace;
   final VoidCallback? onReorder;
@@ -45,9 +48,6 @@ class LogSetCard extends StatefulWidget {
   final List<Map<String, dynamic>>? initialSets;
   final ValueChanged<List<Map<String, dynamic>>>? onChanged;
   final bool showCheckmark;
-
-  /// The column with the sets of last time.
-  final bool showPrevious;
 
   /// Just added: the first field gets the keyboard.
   final bool isHighlighted;
@@ -69,13 +69,13 @@ class LogSetCard extends StatefulWidget {
     this.isLogSheet = false,
     this.variant = LogSetCardVariant.weighted,
     this.headerTitle,
+    this.subtitle,
     this.onRemove,
     this.onReplace,
     this.onReorder,
     this.initialSets,
     this.onChanged,
     this.showCheckmark = true,
-    this.showPrevious = true,
     this.isHighlighted = false,
     this.messageBottom = AppSize.margin,
     this.note,
@@ -202,8 +202,8 @@ class _LogSetCardState extends State<LogSetCard> {
   bool get _isLiveWorkout =>
       widget.showCheckmark && !widget.isLogSheet && widget.onChanged == null;
 
-  /// Sets are done here, now: a time has a target and a stopwatch. The editors
-  /// only hold values.
+  /// Sets are done here, now: a time has a target and a stopwatch, and the sets
+  /// of last time stand beside them. The editors only hold values.
   bool get _timesSets => widget.showCheckmark || widget.isLogSheet;
 
   bool get _hasTicks => widget.showCheckmark && !widget.isLogSheet;
@@ -683,14 +683,8 @@ class _LogSetCardState extends State<LogSetCard> {
         setData.markTouched();
         if (widget.variant == LogSetCardVariant.timed) {
           final seconds = log.time ?? log.weight.toInt();
-          if (_timesSets) {
-            // Last time's result is something to aim for, not time done.
-            if (!setData.isCompleted) setData.targetMs = seconds * 1000;
-          } else {
-            setData.durationMs = seconds * 1000;
-            setData.timeBeforeStartMs = seconds * 1000;
-            setData.isCompleted = seconds > 0;
-          }
+          // Last time's result is something to aim for, not time done.
+          if (!setData.isCompleted) setData.targetMs = seconds * 1000;
         } else if (widget.variant == LogSetCardVariant.bodyweight) {
           setData.reps = log.reps;
           setData.repsTextController.text = log.reps > 0 ? log.reps.toString() : '';
@@ -815,11 +809,11 @@ class _LogSetCardState extends State<LogSetCard> {
     return Row(
       children: [
         SizedBox(width: _numberWidth, child: number),
-        if (widget.showPrevious) ...[SizedBox(width: _gap), Expanded(child: previous)],
+        if (_timesSets) ...[SizedBox(width: _gap), Expanded(child: previous)],
         for (final (i, value) in values.indexed) ...[
           SizedBox(width: _gap),
-          // Without "Previous" the fields share its room.
-          if (!widget.showPrevious)
+          // An editor has no "Previous"; the fields share its room.
+          if (!_timesSets)
             Expanded(child: value)
           else
             SizedBox(width: values.length == 1 ? _valueWidth : (i == 0 ? _weightWidth : _repsWidth), child: value),
@@ -921,9 +915,19 @@ class _LogSetCardState extends State<LogSetCard> {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Semantics(
-                        header: true,
-                        child: Text(widget.headerTitle ?? widget.exerciseName, style: AppText.section),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(widget.headerTitle ?? widget.exerciseName, style: AppText.section),
+                          ),
+                          if (widget.subtitle != null)
+                            Text(
+                              widget.subtitle!,
+                              style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary),
+                            ),
+                        ],
                       ),
                     ),
                   ),

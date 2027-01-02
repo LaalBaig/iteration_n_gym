@@ -60,10 +60,8 @@ class AppRouter {
       ),
       GoRoute(
         path: '/add_exercise',
-        builder: (context, state) {
-          final mode = state.uri.queryParameters['mode'] ?? 'exercises';
-          return AddExerciseScreen(mode: mode);
-        },
+        builder: (context, state) =>
+            AddExerciseScreen(pick: state.extra as ExercisePick? ?? const ExercisePick(PickFor.exercises)),
       ),
       GoRoute(
         path: '/recently_deleted',
@@ -102,7 +100,10 @@ class AppRouter {
       ),
       GoRoute(
         path: '/custom',
-        builder: (context, state) => CustomExerciseScreen(exercise: state.extra as Exercise?),
+        builder: (context, state) => CustomExerciseScreen(
+          exercise: state.extra as Exercise?,
+          initialName: state.uri.queryParameters['name'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/see_all_history/:exerciseName',

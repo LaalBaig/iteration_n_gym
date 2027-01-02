@@ -68,6 +68,7 @@ Traps:
 
 ## Known traps
 
+- An `Exercises` row does not always have the catalog's id: rows first logged from a routine have `<time>_<hash>`. When comparing a catalog entry with stored rows, match by id **or** name.
 - `ExerciseLogs` link to exercises by **`exerciseId`** (v13; nullable, not a declared FK). Always set it when inserting logs. `exerciseName` is only a display snapshot. Permanent delete nulls the id and relabels logs `"[Name] (Deleted)"` (`_detachLogs`). Routes still pass names; resolve with `resolveExerciseId()`.
 - Exercise visibility uses two flags: `isDeleted` + `isTracked`. "Recently Deleted" = `isDeleted && isTracked`; `isDeleted && !isTracked` is a hidden limbo state. Get this wrong and duplicate-name checks misfire.
 - Timed sets: only mark `isCompleted` when duration ≥ 1000 ms, or zero-length sets leak into the DB.

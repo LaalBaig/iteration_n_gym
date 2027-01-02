@@ -880,6 +880,21 @@ class AppDatabase extends _$AppDatabase {
     return query.map((row) => row.readTable(exerciseLogs)).get();
   }
 
+  /// Names of the exercises of the latest workouts, the last used first.
+  /// Names, because a row that came from a routine has not the catalog's id.
+  Future<List<String>> recentExerciseNames({int limit = 20}) async {
+    final last = workouts.startTime.max();
+    final query = selectOnly(exerciseLogs).join([
+      innerJoin(workouts, workouts.id.equalsExp(exerciseLogs.workoutId)),
+      innerJoin(exercises, exercises.id.equalsExp(exerciseLogs.exerciseId)),
+    ])
+      ..addColumns([exercises.name, last])
+      ..groupBy([exercises.name])
+      ..orderBy([OrderingTerm.desc(last)])
+      ..limit(limit);
+    return [for (final row in await query.get()) row.read(exercises.name)!];
+  }
+
   /// The most recent non-empty note left on [name] (by workout start time),
   /// shown greyed out as a reminder when logging it again.
   Future<String?> latestNoteForExercise(String name) async {

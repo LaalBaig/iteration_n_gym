@@ -12,11 +12,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
 import 'package:gym_app_winter/navigation/popup_observer.dart';
 import 'package:gym_app_winter/screens/active_workout_screen.dart';
+import 'package:gym_app_winter/screens/add_exercise_screen.dart';
+import 'package:gym_app_winter/screens/create_routine_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
@@ -186,6 +189,72 @@ void main() {
     testWidgets('exercise large ${b.name}', (t) => page(t, 'large', 'Bench Press', textScale: 1.3));
     testWidgets('exercise running ${b.name}', (t) => page(t, 'running', 'Bench Press', size: phone, minimized: true));
     testWidgets('exercise sessions ${b.name}', (t) => page(t, 'sessions', '', home: const SeeAllHistoryScreen(exerciseName: 'Squat'), size: phone));
+  }
+
+  // Routine, and the page to add exercises.
+  for (final b in Brightness.values) {
+    Future<void> routine(WidgetTester t, String name, {Widget? home, bool edit = false, String? type, List<Finder> taps = const [], Size size = const Size(390, 844), double textScale = 1, bool bar = false, String? sql}) async {
+      if (bar) running();
+      RoutineWithExercises? loaded;
+      rootBundle.clear();
+      await shot(t, 'routine-$name-${b.name}', brightness: b, size: size, textScale: textScale,
+          prepare: (db) async {
+            if (sql != null) await db.customStatement(sql);
+            loaded = (await db.watchAllRoutinesWithExercises().first).firstWhere((r) => r.exercises.length > 3);
+          },
+          home: home ?? Builder(builder: (_) => CreateRoutineScreen(routine: edit ? loaded : null)), act: () async {
+        await t.runAsync(() => Future.delayed(const Duration(milliseconds: 200)));
+        await t.pump();
+        if (type != null) await t.enterText(find.byType(TextField).first, type);
+        t.testTextInput.hide();
+        await t.pump();
+        for (final tap in taps) {
+          await t.tap(tap.first);
+          await t.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+          await t.pump(const Duration(milliseconds: 500));
+          await t.pump(const Duration(milliseconds: 500));
+        }
+      });
+      if (bar) await t.runAsync(WorkoutManager().discardWorkout);
+    }
+
+    final options = find.byIcon(Icons.more_horiz_rounded);
+    const small = Size(320, 568);
+    testWidgets('routine new ${b.name}', (t) => routine(t, 'new'));
+    testWidgets('routine edit ${b.name}', (t) => routine(t, 'edit', edit: true));
+    testWidgets('routine small ${b.name}', (t) => routine(t, 'small', edit: true, size: small));
+    testWidgets('routine large ${b.name}', (t) => routine(t, 'large', edit: true, textScale: 1.3));
+    testWidgets('routine order ${b.name}', (t) => routine(t, 'order', edit: true, taps: [options, find.text('Reorder exercises')]));
+    testWidgets('routine leave ${b.name}', (t) => routine(t, 'leave', edit: true, type: 'Push day', taps: [find.byIcon(Icons.close_rounded)]));
+    const add = AddExerciseScreen(pick: ExercisePick(PickFor.routine, taken: {'Bench Press'}));
+    const replace = AddExerciseScreen(
+      pick: ExercisePick(PickFor.routine, taken: {'Bench Press'}, replaces: (name: 'Bench Press', category: 'Chest')),
+    );
+    final plus = find.byIcon(Icons.add_rounded);
+    testWidgets('routine add ${b.name}', (t) => routine(t, 'add', home: add));
+    testWidgets('routine picked ${b.name}', (t) => routine(t, 'picked', home: add, taps: [plus.at(1), plus.at(2)]));
+    testWidgets('routine search ${b.name}', (t) => routine(t, 'search', home: add, type: 'curl'));
+    testWidgets('routine none ${b.name}', (t) => routine(t, 'none', home: add, type: 'Zercher Squat'));
+    testWidgets('routine muscles ${b.name}', (t) => routine(t, 'muscles', home: add, taps: [find.text('All muscles')]));
+    testWidgets('routine own ${b.name}', (t) => routine(t, 'own', home: add, taps: [options]));
+    testWidgets('routine deleted ${b.name}', (t) => routine(t, 'deleted',
+        home: const AddExerciseScreen(pick: ExercisePick(PickFor.exercises)),
+        sql: "update exercises set is_deleted = 1 where name = 'Squat'",
+        type: 'squat', taps: [find.text('Squat'), find.text('Add 1 exercise')]));
+    testWidgets('routine bar ${b.name}', (t) => routine(t, 'bar', edit: true, bar: true));
+    testWidgets('routine baradd ${b.name}', (t) => routine(t, 'baradd', home: add, bar: true, taps: [plus.at(1)]));
+    testWidgets('routine filled ${b.name}', (t) async {
+      final router = GoRouter(routes: [
+        GoRoute(path: '/', builder: (_, _) => const CreateRoutineScreen()),
+        GoRoute(path: '/add_exercise', builder: (_, state) => AddExerciseScreen(pick: state.extra as ExercisePick)),
+      ]);
+      await routine(t, 'filled', home: Router.withConfig(config: router), type: 'Push day',
+          taps: [find.text('Add exercises'), plus.at(1), plus.at(2), find.text('Add 2 exercises')]);
+      router.dispose();
+    });
+    testWidgets('routine replace ${b.name}', (t) => routine(t, 'replace', home: replace));
+    testWidgets('routine smalladd ${b.name}', (t) => routine(t, 'smalladd', home: add, size: small, taps: [plus.at(1)]));
+    testWidgets('routine largeadd ${b.name}', (t) => routine(t, 'largeadd', home: add, textScale: 1.3));
   }
 
   // History and one past workout.

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
+import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
@@ -12,6 +13,7 @@ import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/rest_controls.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_reorder_list.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
@@ -89,45 +91,45 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
     if (picked != null) _manager.setStartTime(picked);
   }
 
-  /// Lets the user pick an exercise that is not in the workout yet.
-  Future<Exercise?> _pickExercise() async {
+  /// Lets the user pick exercises that are not in the workout yet.
+  Future<List<Exercise>> _pickExercises({String? replaces}) async {
     FocusManager.instance.primaryFocus?.unfocus();
-    await Future.delayed(const Duration(milliseconds: 50));
-    if (!mounted) return null;
-    final result = await context.push('/add_exercise?mode=workout');
-    final exercise = switch (result) {
-      Exercise() => result,
-      CatalogExercise() => Exercise(
-          id: result.id,
-          name: result.name,
-          category: result.category,
-          lastLog: '',
-          exerciseType: result.exerciseType,
-          trackingType: result.trackingType,
-        ),
-      _ => null,
-    };
-    if (exercise == null || !mounted) return null;
-    if (_manager.activeExercises.any((e) => e.name == exercise.name)) {
-      showAppMessage(context, '${exercise.name} is already in this workout', bottom: _messageBottom);
-      return null;
-    }
-    return exercise;
+    final old = _manager.activeExercises.where((e) => e.name == replaces).firstOrNull;
+    final picked = await context.push<List<CatalogExercise>>(
+      '/add_exercise',
+      extra: ExercisePick(
+        PickFor.workout,
+        taken: {for (final e in _manager.activeExercises) e.name},
+        replaces: old == null ? null : (name: old.name, category: old.category),
+      ),
+    );
+    return [
+      for (final e in picked ?? const <CatalogExercise>[])
+        if (!_manager.activeExercises.any((known) => known.name == e.name))
+          Exercise(
+            id: e.id,
+            name: e.name,
+            category: e.category,
+            lastLog: '',
+            exerciseType: e.exerciseType,
+            trackingType: e.trackingType,
+          ),
+    ];
   }
 
   Future<void> _addExercise() async {
-    final exercise = await _pickExercise();
-    if (exercise == null) return;
-    _newExerciseId = exercise.id;
-    _manager.addExercise(exercise);
+    final exercises = await _pickExercises();
+    if (exercises.isEmpty || !mounted) return;
+    _newExerciseId = exercises.length == 1 ? exercises.single.id : null;
+    exercises.forEach(_manager.addExercise);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _newExerciseId = null;
-      _showCard(exercise.id);
+      _showCard(exercises.first.id);
     });
   }
 
   Future<void> _replaceExercise(String oldName) async {
-    final exercise = await _pickExercise();
+    final exercise = (await _pickExercises(replaces: oldName)).firstOrNull;
     if (exercise != null) _manager.replaceExercise(oldName, exercise);
   }
 
@@ -151,7 +153,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
       children: (sheetContext) => [
         Flexible(child: _ExerciseOrder(onTap: (exercise) => Navigator.pop(sheetContext, exercise))),
         AppButton(
-          label: 'Add exercise',
+          label: 'Add exercises',
           icon: Icons.add_rounded,
           expand: true,
           height: AppSize.mainButton,
@@ -286,7 +288,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
             ),
           const SizedBox(height: 4),
           AppButton(
-            label: 'Add exercise',
+            label: 'Add exercises',
             icon: Icons.add_rounded,
             kind: AppButtonKind.card,
             expand: true,
@@ -412,7 +414,7 @@ class _BottomBar extends StatelessWidget {
     final rest = RestTimerNotifier();
     if (onAdd != null) {
       return AppButton(
-        label: 'Add exercise',
+        label: 'Add exercises',
         icon: Icons.add_rounded,
         kind: AppButtonKind.main,
         expand: true,
@@ -523,64 +525,37 @@ class _ExerciseOrder extends StatelessWidget {
     final manager = WorkoutManager();
     return ListenableBuilder(
       listenable: manager,
-      builder: (context, _) => ReorderableListView.builder(
-        shrinkWrap: true,
-        buildDefaultDragHandles: false,
+      builder: (context, _) => AppReorderList(
         itemCount: manager.activeExercises.length,
-        onReorderStart: (_) => HapticFeedback.selectionClick(),
-        onReorderItem: manager.reorderExercises,
-        proxyDecorator: (child, _, _) => Material(
-          color: p.raised,
-          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(AppSize.fieldRadius)),
-          child: child,
-        ),
+        keyOf: (i) => manager.activeExercises[i].id,
+        nameOf: (i) => manager.activeExercises[i].name,
+        onReorder: manager.reorderExercises,
         itemBuilder: (context, index) {
           final exercise = manager.activeExercises[index];
           final sets = manager.getLogsForExercise(exercise.name) ?? const [];
           final allDone = sets.isNotEmpty && sets.every((s) => s['isCompleted'] == 1);
           final progress = manager.progressOf(exercise.name);
-          return Row(
-            key: ValueKey(exercise.id),
-            children: [
-              Expanded(
-                child: BouncingButton(
-                  onTap: () => onTap(exercise),
-                  semanticLabel: 'Go to ${exercise.name}, $progress',
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: AppSize.row),
-                    child: Row(
+          return BouncingButton(
+            onTap: () => onTap(exercise),
+            semanticLabel: 'Go to ${exercise.name}, $progress',
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSize.row),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(exercise.name, style: AppText.row),
-                              Text(
-                                progress,
-                                style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (allDone) Icon(Icons.check_rounded, size: 20, color: p.purple),
+                        Text(exercise.name, style: AppText.row),
+                        Text(progress, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
                       ],
                     ),
                   ),
-                ),
+                  if (allDone) Icon(Icons.check_rounded, size: 20, color: p.purple),
+                ],
               ),
-              ReorderableDragStartListener(
-                index: index,
-                child: Semantics(
-                  label: 'Move ${exercise.name}',
-                  child: SizedBox(
-                    width: AppSize.touch,
-                    height: AppSize.row,
-                    child: Icon(Icons.drag_handle_rounded, size: 24, color: p.secondary),
-                  ),
-                ),
-              ),
-            ],
+            ),
           );
         },
       ),

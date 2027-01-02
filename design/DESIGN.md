@@ -21,7 +21,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Stats tab (FT-29) | **Built.** Agreed | `N8` (before: `X1` to `X6`) |
 | Exercise page (FT-30) | **Built.** Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | History, and one past workout (view, edit, delete) | **Built.** Agreed | `N18`, `N19` |
-| Routine (new, edit), and add exercises | Agreed | `N20`, `N21` |
+| Routine (new, edit), and add exercises | **Built.** Agreed | `N20`, `N21` |
 | Exercises tab, and your own exercise (new, edit) | Agreed | `N22`, `N23` |
 | Recently deleted, and Profile | Agreed | `N25`, `N26` |
 | Explore routines, export, onboarding | Agreed | `N27`, `N28`, `N29` |
@@ -98,6 +98,14 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **History, search:** if more exercises of a workout match, the row shows the sets of each. A workout that matches by its description keeps its normal row.
 - **Calendar:** always six weeks high, so that the arrows stay in place. It goes from the month of the first workout to this month.
 - **Edit a past workout:** "Remove" on an exercise offers Undo. Sets that were logged outside a workout have only "Time", no end and no duration.
+- **Routine, remove an exercise:** it goes at once, with Undo. The "Previous" column is gone: the values of the last time are already filled in.
+- **Routine, replace:** the sets stay if both exercises are logged in the same way. If not, the new one gets the sets of its own last time.
+- **Order lists** (routine, and "Exercises" in the active workout) have a thin line between the rows, as drawn for the routine.
+- **Add exercises, "Used recently":** without the exercises that are already in the routine or workout, and not when the page is opened from the Exercises tab.
+- **Add exercises, your own:** listed under the group of its main muscle. "Delete for good" asks first; "Move to Recently deleted" has Undo.
+- **Add exercises, create:** with nothing selected, the new exercise is added at once. With a selection, it joins the selection.
+- **Add exercises, nothing found in one muscle group:** the page also offers to search all muscles.
+- **Replace** starts with the muscle group of the old exercise.
 
 ## Proposed, not confirmed
 

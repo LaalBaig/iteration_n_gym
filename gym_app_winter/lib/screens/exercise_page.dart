@@ -165,7 +165,7 @@ class _ExercisePageState extends State<ExercisePage> {
     final comparable = [for (final s in sessions) if (s.variant == variant) s];
     // The bar of a running workout lies above the button and is then the one
     // solid shape.
-    final hasBar = WorkoutManager().isActive && WorkoutManager().isMinimized;
+    final hasBar = MinimizedWorkoutBar.isShown;
 
     return ActionPage(
       onBack: () => context.pop(),

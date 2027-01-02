@@ -16,10 +16,13 @@ import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 class CustomExerciseScreen extends StatefulWidget {
-  const CustomExerciseScreen({super.key, this.exercise});
+  const CustomExerciseScreen({super.key, this.exercise, this.initialName = ''});
 
   /// The custom exercise to edit; null to create a new one.
   final Exercise? exercise;
+
+  /// A name to start a new one with: what the user searched for.
+  final String initialName;
 
   @override
   State<CustomExerciseScreen> createState() => _CustomExerciseScreenState();
@@ -55,6 +58,7 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
   @override
   void initState() {
     super.initState();
+    _nameController.text = widget.initialName;
     if (_isEditing) {
       _nameController.text = widget.exercise!.name;
       final timed = _currentType == LogSetCardVariant.timed;

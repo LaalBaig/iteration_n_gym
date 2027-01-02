@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
+import 'package:gym_app_winter/screens/add_exercise_screen.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
@@ -230,28 +231,31 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
 
   Future<void> _addExercise() async {
     FocusScope.of(context).unfocus();
-    // Routine mode only picks: it writes nothing to the catalog and leaves
-    // any active workout alone.
-    final picked = await context.push<CatalogExercise>('/add_exercise?mode=routine');
-    if (picked == null || !mounted) return;
-    if (_exercises.any((e) => e.name == picked.name)) {
-      _message('${picked.name} is already in this workout');
-      return;
-    }
+    final picked = await context.push<List<CatalogExercise>>(
+      '/add_exercise',
+      extra: ExercisePick(PickFor.pastWorkout, taken: {for (final e in _exercises) e.name}),
+    );
+    if (!mounted) return;
+    final added = [
+      for (final e in picked ?? const <CatalogExercise>[])
+        if (!_exercises.any((known) => known.name == e.name))
+          _EditedExercise(
+            key: _nextKey++,
+            name: e.name,
+            exerciseId: null,
+            variant: variantFor(trackingType: e.trackingType, exerciseType: e.exerciseType, category: e.category),
+            // An explicit empty set: with none, LogSetCard would pull in the
+            // active workout's sets for this exercise.
+            sets: [
+              {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0, 'note': ''},
+            ],
+            note: '',
+            added: e,
+          ),
+    ];
+    if (added.isEmpty) return;
     setState(() {
-      _exercises.add(_EditedExercise(
-        key: _nextKey++,
-        name: picked.name,
-        exerciseId: null,
-        variant: variantFor(trackingType: picked.trackingType, exerciseType: picked.exerciseType, category: picked.category),
-        // An explicit empty set: with none, LogSetCard would pull in the
-        // active workout's sets for this exercise.
-        sets: [
-          {'weight': 0, 'reps': 0, 'time': 0, 'isCompleted': 0, 'note': ''},
-        ],
-        note: '',
-        added: picked,
-      ));
+      _exercises.addAll(added);
       _dirty = true;
     });
   }
@@ -287,7 +291,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
               builder: (context, _) {
                 // The bar of a running workout lies above the button and is
                 // then the one solid shape.
-                final hasBar = WorkoutManager().isActive && WorkoutManager().isMinimized;
+                final hasBar = MinimizedWorkoutBar.isShown;
                 final extraBottom = hasBar ? MinimizedWorkoutBar.height + 8 : 0.0;
                 if (_editing) {
                   return ActionPage(
@@ -413,7 +417,6 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
               headerTitle: exercise.name,
               variant: exercise.variant,
               showCheckmark: false,
-              showPrevious: false,
               messageBottom: BottomActionBar.heightOf(context) + 8,
               initialSets: exercise.sets,
               onChanged: (sets) {
@@ -431,7 +434,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             ),
           ),
         AppButton(
-          label: 'Add exercise',
+          label: 'Add exercises',
           icon: Icons.add_rounded,
           kind: AppButtonKind.card,
           expand: true,

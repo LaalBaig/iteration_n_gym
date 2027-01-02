@@ -6,6 +6,7 @@ import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/workout_history.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_search_field.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/history_calendar.dart';
@@ -90,7 +91,12 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
                               children: [
                                 Semantics(header: true, child: Text('History', style: AppText.pageTitle)),
                                 const SizedBox(height: AppSize.margin),
-                                if (hasAny) _buildSearch(context),
+                                if (hasAny)
+                                  AppSearchField(
+                                    controller: _search,
+                                    semanticLabel: 'Search exercises or descriptions',
+                                    onChanged: () => setState(() {}),
+                                  ),
                               ],
                             ),
                           ),
@@ -112,45 +118,6 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
           );
         },
       );
-
-  Widget _buildSearch(BuildContext context) {
-    final p = context.palette;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppSize.fieldRadius),
-      borderSide: BorderSide.none,
-    );
-    return TextField(
-      controller: _search,
-      onChanged: (_) => setState(() {}),
-      textInputAction: TextInputAction.search,
-      autocorrect: false,
-      cursorColor: p.purple,
-      style: AppText.row.copyWith(fontWeight: FontWeight.w400, color: p.text),
-      decoration: InputDecoration(
-        hint: Semantics(
-          label: 'Search exercises or descriptions',
-          excludeSemantics: true,
-          child: Text('Search', style: AppText.row.copyWith(fontWeight: FontWeight.w400, color: p.secondary)),
-        ),
-        filled: true,
-        fillColor: p.card,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: 11),
-        border: border,
-        prefixIcon: Icon(Icons.search_rounded, size: 22, color: p.secondary),
-        prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: AppSize.touch),
-        suffixIcon: _search.text.isEmpty
-            ? null
-            : AppIconButton(
-                icon: Icons.close_rounded,
-                semanticLabel: 'Clear search',
-                color: p.secondary,
-                onTap: () => setState(_search.clear),
-              ),
-        suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: AppSize.touch),
-      ),
-    );
-  }
 
   Widget _buildNone(BuildContext context, {required bool hasAny}) => SliverPadding(
         padding: EdgeInsets.fromLTRB(AppSize.margin, hasAny ? AppSize.margin : 0, AppSize.margin, 0),

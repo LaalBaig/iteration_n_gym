@@ -159,7 +159,7 @@ void main() {
           path: '/add_exercise',
           builder: (context, _) => Scaffold(
             body: TextButton(
-              onPressed: () => context.pop(CatalogExercise(id: 'curl', name: 'Bicep Curl', category: 'Arms', muscles: const ['Biceps'])),
+              onPressed: () => context.pop([CatalogExercise(id: 'curl', name: 'Bicep Curl', category: 'Arms', muscles: const ['Biceps'])]),
               child: const Text('pick curl'),
             ),
           ),
@@ -178,7 +178,7 @@ void main() {
   }
 
   Future<void> addCurl(WidgetTester tester) async {
-    await settle(tester, () => tester.tap(find.text('Add exercise')));
+    await settle(tester, () => tester.tap(find.text('Add exercises')));
     await tester.pumpAndSettle();
     await settle(tester, () => tester.tap(find.text('pick curl')));
     await tester.pumpAndSettle();

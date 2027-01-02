@@ -106,7 +106,7 @@ void main() {
     await pumpScreen(tester, exercises: 0);
     expect(find.text('What do you train first?'), findsOneWidget);
     expect(find.text('No sets yet'), findsOneWidget);
-    expect(find.text('Add exercise'), findsOneWidget);
+    expect(find.text('Add exercises'), findsOneWidget);
     expect(find.text('Finish'), findsNothing);
     await tap(tester, find.text('Discard workout'));
     expect(find.text('Discard this workout?'), findsOneWidget);

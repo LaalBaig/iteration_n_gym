@@ -228,7 +228,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
             height: 56,
             child: ElevatedButton(
               onPressed: () {
-                context.push('/add_exercise?mode=exercises');
+                context.push('/add_exercise');
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.primary,

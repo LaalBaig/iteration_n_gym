@@ -19,6 +19,9 @@ class MinimizedWorkoutBar extends StatelessWidget {
 
   static const height = 60.0;
 
+  /// Then it lies above a page's main button, and is the one solid shape.
+  static bool get isShown => WorkoutManager().isActive && WorkoutManager().isMinimized;
+
   static String _where(WorkoutManager manager) {
     final step = manager.currentStep;
     if (step != null) return '${step.exercise.name}, set ${step.index + 1} of ${step.setCount}';

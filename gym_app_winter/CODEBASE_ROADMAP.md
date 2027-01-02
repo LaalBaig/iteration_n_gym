@@ -51,7 +51,7 @@ Handles all routing logic.
 | `/onboarding` | `OnboardingScreen` (first launch only) |
 | `/` | `MainScreen` |
 | `/active_workout` | `ActiveWorkoutScreen` (slides up) |
-| `/add_exercise` | `AddExerciseScreen` |
+| `/add_exercise` | `AddExerciseScreen` (`extra`: `ExercisePick`; pops a `List<CatalogExercise>`) |
 | `/workout/:workoutId` | `WorkoutDetailScreen` |
 | `/workout_summary` | `WorkoutSummaryScreen` |
 | `/workout_history` | `WorkoutHistoryScreen` |
@@ -75,16 +75,16 @@ Top-level UI pages, one per route. Full list:
 - **`stats_tab.dart`**: Stats tab — one rolling period (7 days, 4 weeks, 12 months, all time) drives its three cards. Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
 - **`active_workout_screen.dart`**: The live workout session view: header with the running time, all exercise cards, and a bottom bar that follows the moment (exercises + rest, running rest, running timed set).
-- **`add_exercise_screen.dart`**: Search and add exercises to an active workout.
+- **`add_exercise_screen.dart`**: Choose one or more exercises for a workout, a routine, a past workout or the Exercises tab (`PickFor`), or a replacement. Only the Exercises tab writes rows at once; a workout gets `PendingCatalogEntry`s.
 - **`workout_summary_screen.dart`**: After saving: records, this week, what was better, totals. Rules in `utils/workout_summary.dart`.
 - **`save_workout_screen.dart`**: What will be saved, start, end and duration, and a description.
 - **`workout_history_screen.dart`**: Every past workout by month, with search and `HistoryCalendar` ("Find a day"). Its maths is in `utils/workout_history.dart`.
 - **`exercise_notes_screen.dart`**: `/exercise_notes/:exerciseName`, every note on one exercise, newest first (tiles open the workout).
-- **`workout_detail_screen.dart`**: One past workout; view with records and volume, delete with Undo, plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise?mode=routine`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
+- **`workout_detail_screen.dart`**: One past workout; view with records and volume, delete with Undo, plus Edit mode (times, description, sets, exercise notes, add exercises via `/add_exercise` with `PickFor.pastWorkout`), saved via `ensureExerciseRow()` for added exercises then `updateWorkoutWithLogs()`.
 - **`see_all_history_screen.dart`**: Full history for a specific exercise.
 - **`exercise_page.dart`**: One exercise: best, last time, progress, earlier sessions, notes, and "Log sets".
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
-- **`create_routine_screen.dart`**: UI to build and save a new routine.
+- **`create_routine_screen.dart`**: New or edit routine; added exercises start with the sets of the last time.
 - **`custom_exercise_screen.dart`**: Create a custom exercise, or edit one (route `extra`: the `Exercise` row; name, muscles and type; a type change warns first).
 - **`recently_deleted_screen.dart`**: Recover soft-deleted workouts or exercises.
 - **`export_history_screen.dart`**: Choose scope (all / one exercise) and format (CSV / JSON), then share.
@@ -118,6 +118,7 @@ Reusable UI components. Organized by concern:
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
 - `app_button.dart`, `app_card.dart`, `app_sheet.dart`: shared parts of the new design (buttons, cards, list cards, bottom sheets, Undo message).
+- `app_search_field.dart` (History, Add exercises), `app_reorder_list.dart` (order by handles, in a sheet).
 - `app_segments.dart` (switch between views), `start_workout_dock.dart` ("Start workout" above the tab bar; Workout tab and empty Stats tab).
 - `home_history_tile.dart`, `training_heatmap.dart`: Home top: 9 weeks of training, the weekly streak (`utils/streak_utils.dart`) and the records this month.
 - `bouncing_button.dart`: Button with a bounce animation.
@@ -134,6 +135,7 @@ Manages visual identity.
 
 ### 10. `utils/`
 - **`responsive_helper.dart`**: Scales sizes against a 390×844 design base (`w()`, `h()`, `sp()`). Safe to call before `init()` — returns values unscaled, which keeps widget tests working.
+- **`exercise_choices.dart`**: the exercises to choose from (app list and own), their muscle group, and search.
 - **`volume_utils.dart`**: `calcSetVolume()` — the single source of truth for set volume (adds user bodyweight for bodyweight exercises).
 
 ### 11. `services/`
