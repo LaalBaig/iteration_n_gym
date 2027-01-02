@@ -46,6 +46,9 @@ class LogSetCard extends StatefulWidget {
   final ValueChanged<List<Map<String, dynamic>>>? onChanged;
   final bool showCheckmark;
 
+  /// The column with the sets of last time.
+  final bool showPrevious;
+
   /// Just added: the first field gets the keyboard.
   final bool isHighlighted;
 
@@ -72,6 +75,7 @@ class LogSetCard extends StatefulWidget {
     this.initialSets,
     this.onChanged,
     this.showCheckmark = true,
+    this.showPrevious = true,
     this.isHighlighted = false,
     this.messageBottom = AppSize.margin,
     this.note,
@@ -811,11 +815,14 @@ class _LogSetCardState extends State<LogSetCard> {
     return Row(
       children: [
         SizedBox(width: _numberWidth, child: number),
-        SizedBox(width: _gap),
-        Expanded(child: previous),
+        if (widget.showPrevious) ...[SizedBox(width: _gap), Expanded(child: previous)],
         for (final (i, value) in values.indexed) ...[
           SizedBox(width: _gap),
-          SizedBox(width: values.length == 1 ? _valueWidth : (i == 0 ? _weightWidth : _repsWidth), child: value),
+          // Without "Previous" the fields share its room.
+          if (!widget.showPrevious)
+            Expanded(child: value)
+          else
+            SizedBox(width: values.length == 1 ? _valueWidth : (i == 0 ? _weightWidth : _repsWidth), child: value),
         ],
         SizedBox(width: _gap),
         SizedBox(width: _tickWidth, child: action),
@@ -834,7 +841,9 @@ class _LogSetCardState extends State<LogSetCard> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final hasOptions = widget.headerTitle != null &&
-        (widget.onRemove != null || widget.onReplace != null || widget.onReorder != null);
+        (widget.onReplace != null || widget.onReorder != null);
+    // The only option needs no menu.
+    final onlyRemoves = widget.headerTitle != null && !hasOptions && widget.onRemove != null;
     // The next set to do stands out a little, in every exercise alike.
     final next = _sets.any((s) => s.isRunning)
         ? null
@@ -924,6 +933,17 @@ class _LogSetCardState extends State<LogSetCard> {
                       semanticLabel: '${widget.exerciseName} options',
                       color: p.secondary,
                       onTap: _showOptions,
+                    ),
+                  if (onlyRemoves)
+                    BouncingButton(
+                      onTap: widget.onRemove,
+                      semanticLabel: 'Remove ${widget.exerciseName}',
+                      child: Container(
+                        height: AppSize.touch,
+                        padding: const EdgeInsets.only(left: 12),
+                        alignment: Alignment.center,
+                        child: Text('Remove', style: AppText.link.copyWith(color: p.red)),
+                      ),
                     ),
                 ],
               ),

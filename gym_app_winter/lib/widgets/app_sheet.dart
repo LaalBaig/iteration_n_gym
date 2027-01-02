@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 
-/// Opens the design's bottom sheet: a title, an optional text, and [children]
+/// Opens the design's bottom sheet: a title (or none, when the first child has one), an optional text, and [children]
 /// (normally full-width buttons) 8 apart. The result is what they pop.
 ///
 /// With [scrolls] false the children must limit their own height (a
 /// `Flexible` list, for example).
 Future<T?> showAppSheet<T>(
   BuildContext context, {
-  required String title,
+  String? title,
   String? text,
   bool scrolls = true,
   required List<Widget> Function(BuildContext sheetContext) children,
@@ -41,12 +42,12 @@ Future<T?> showAppSheet<T>(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(header: true, child: Text(title, style: AppText.section)),
+          if (title != null) Semantics(header: true, child: Text(title, style: AppText.section)),
           if (text != null) ...[
             const SizedBox(height: 8),
             Text(text, style: AppText.secondary.copyWith(color: p.secondary)),
           ],
-          SizedBox(height: text == null ? 12 : 20),
+          if (title != null) SizedBox(height: text == null ? 12 : 20),
           for (final (i, child) in children(sheetContext).indexed) ...[
             if (i > 0) const SizedBox(height: 8),
             child,
@@ -59,6 +60,31 @@ Future<T?> showAppSheet<T>(
     },
   );
 }
+
+/// Asks before something is lost. Returns `true` only if confirmed.
+Future<bool> showAppQuestion(
+  BuildContext context, {
+  required String title,
+  required String text,
+  required String confirm,
+  required String keep,
+}) async =>
+    await showAppSheet<bool>(
+      context,
+      title: title,
+      text: text,
+      children: (sheetContext) => [
+        for (final (label, danger) in [(confirm, true), (keep, false)])
+          AppButton(
+            label: label,
+            danger: danger,
+            expand: true,
+            height: AppSize.mainButton,
+            onTap: () => Navigator.pop(sheetContext, danger),
+          ),
+      ],
+    ) ??
+    false;
 
 /// A choice in a sheet's list: icon, then text.
 class AppSheetRow extends StatelessWidget {

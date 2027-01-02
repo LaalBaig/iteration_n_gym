@@ -12,6 +12,7 @@ import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/pop_in.dart';
+import 'package:gym_app_winter/widgets/workout_parts.dart';
 import 'package:intl/intl.dart';
 
 /// The page after a workout is saved. It starts with the best thing the user
@@ -327,9 +328,9 @@ class _WorkoutTotals extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final totals = [
-      (formatLength(recap.length), 'Duration'),
-      ('${recap.sets}', recap.sets == 1 ? 'Set' : 'Sets'),
-      if (recap.volumeKg > 0) ('${formatStatNumber(recap.volumeKg)} kg', 'Volume'),
+      (value: formatLength(recap.length), label: 'Duration'),
+      (value: '${recap.sets}', label: recap.sets == 1 ? 'Set' : 'Sets'),
+      if (recap.volumeKg > 0) (value: '${formatStatNumber(recap.volumeKg)} kg', label: 'Volume'),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -353,23 +354,7 @@ class _WorkoutTotals extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (i, (value, label)) in totals.indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: AppText.section)),
-                      Text(label, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: WorkoutTotals(totals: totals),
         ),
       ],
     );

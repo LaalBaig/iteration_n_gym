@@ -35,6 +35,15 @@ String categoryForType(
 LogSetCardVariant loggedVariant(ExerciseLog log, LogSetCardVariant current) =>
     LogSetCardVariant.values.asNameMap()[log.loggedAs] ?? current;
 
+/// How [exercise] is logged now; guessed from its [logs] when its row is gone.
+LogSetCardVariant exerciseVariant(Exercise exercise, List<ExerciseLog> logs) => exercise.id.isEmpty
+    ? variantFromLogs(logs)
+    : variantFor(
+        trackingType: exercise.trackingType,
+        exerciseType: exercise.exerciseType,
+        category: exercise.category,
+      );
+
 /// For logs whose exercise row is gone: guess the layout from the sets.
 LogSetCardVariant variantFromLogs(List<ExerciseLog> logs) {
   final marked = LogSetCardVariant.values.asNameMap()[logs.firstOrNull?.loggedAs];
@@ -124,67 +133,6 @@ String formatSetsLine(List<ExerciseLog> logs, LogSetCardVariant variant) {
       }
       return [for (final part in parts) '${formatWeight(part.weight)} kg × ${part.reps.join(', ')}'].join(' · ');
   }
-}
-
-String _mmss(int seconds) =>
-    '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
-
-/// One logged set as shown in history, e.g. "60kg x 8", "12 reps", "01:30".
-String formatLoggedSet(ExerciseLog log) {
-  final time = log.time ?? 0;
-  if (time > 0) return _mmss(time);
-  if (log.weight > 0 && log.reps == 0) return _mmss(log.weight.toInt()); // pre-v11 timed
-  if (log.weight == 0 && log.reps > 0) return '${log.reps} reps';
-  return '${formatWeight(log.weight)}kg x ${log.reps}';
-}
-
-String formatWorkoutDuration(DateTime start, DateTime? end) {
-  if (end == null) return '0s';
-  final diff = end.difference(start);
-  final hours = diff.inHours;
-  final minutes = diff.inMinutes % 60;
-  final seconds = diff.inSeconds % 60;
-  if (hours > 0) return '${hours}h ${minutes}m';
-  if (minutes > 0) return '${minutes}m ${seconds}s';
-  return '${seconds}s';
-}
-
-enum HistoryPeriod {
-  all('All'),
-  week('7 days'),
-  month('30 days'),
-  year('This year');
-
-  const HistoryPeriod(this.label);
-  final String label;
-}
-
-/// Filters history by period and a free-text query. Every word in the query
-/// must match an exercise name or the workout's description.
-List<WorkoutWithLogs> filterHistory(
-  List<WorkoutWithLogs> items, {
-  String query = '',
-  HistoryPeriod period = HistoryPeriod.all,
-  DateTime? now,
-}) {
-  final today = now ?? DateTime.now();
-  final DateTime? from = switch (period) {
-    HistoryPeriod.all => null,
-    HistoryPeriod.week => today.subtract(const Duration(days: 7)),
-    HistoryPeriod.month => today.subtract(const Duration(days: 30)),
-    HistoryPeriod.year => DateTime(today.year),
-  };
-  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-
-  return items.where((item) {
-    if (from != null && item.workout.startTime.isBefore(from)) return false;
-    if (words.isEmpty) return true;
-    final haystack = [
-      ...item.exerciseNames,
-      item.workout.description ?? '',
-    ].join('\n').toLowerCase();
-    return words.every(haystack.contains);
-  }).toList();
 }
 
 /// A note left on one exercise in one workout.

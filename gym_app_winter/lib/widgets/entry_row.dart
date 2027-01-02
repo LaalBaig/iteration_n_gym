@@ -21,6 +21,31 @@ class RecordLabel extends StatelessWidget {
   }
 }
 
+/// A saved set: its number, "80 kg × 8", and whether it was a record.
+class SetLine extends StatelessWidget {
+  const SetLine({super.key, required this.number, required this.text, required this.isRecord});
+
+  final int number;
+  final String text;
+  final bool isRecord;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 12),
+              child: Text('$number', style: AppText.secondary.copyWith(color: context.palette.secondary)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: AppText.row)),
+            if (isRecord) const RecordLabel(),
+          ],
+        ),
+      );
+}
+
 /// One session or note in a card: two lines and an arrow.
 class EntryRow extends StatelessWidget {
   const EntryRow({super.key, required this.first, required this.second, required this.onTap, this.isRecord = false});

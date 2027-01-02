@@ -42,6 +42,12 @@ void main() {
     await tester.runAsync(() => db.close());
   }
 
+  void tall(WidgetTester tester) {
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+  }
+
   /// Runs [action], then lets Drift's real async work finish.
   Future<void> settle(WidgetTester tester, Future<void> Function() action) async {
     await tester.runAsync(() async {
@@ -51,12 +57,13 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpScreen(WidgetTester tester, {ThemeData? theme, bool startEditing = false}) async {
+  Future<void> pumpScreen(WidgetTester tester, {ThemeData? theme}) async {
+    tall(tester);
     await tester.runAsync(seed);
     await tester.runAsync(() async {
       await tester.pumpWidget(MaterialApp(
         theme: theme,
-        home: WorkoutDetailScreen(workoutId: 'w1', startEditing: startEditing),
+        home: WorkoutDetailScreen(workoutId: 'w1'),
       ));
       await Future.delayed(const Duration(milliseconds: 100));
     });
@@ -66,10 +73,13 @@ void main() {
   testWidgets('shows the workout and its sets, then opens the editor', (tester) async {
     await pumpScreen(tester);
 
-    expect(find.text('Tuesday, Nov 3, 2026'), findsOneWidget);
+    expect(find.text('Tuesday'), findsOneWidget);
+    expect(find.text('November 3, 2026, 6:00 PM to 7:05 PM'), findsOneWidget);
+    expect(find.text('1 h 5 min'), findsOneWidget);
+    expect(find.text('480 kg'), findsOneWidget);
     expect(find.text('Good session'), findsOneWidget);
-    expect(find.text('60kg x 8'), findsOneWidget);
-    expect(find.text('01:30'), findsOneWidget);
+    expect(find.text('60 kg × 8'), findsOneWidget);
+    expect(find.text('1:30'), findsOneWidget);
 
     await tester.runAsync(() async {
       await tester.tap(find.text('Edit'));
@@ -77,18 +87,10 @@ void main() {
     });
     await tester.pump();
 
-    expect(find.text('Edit Workout'), findsOneWidget);
+    expect(find.text('Edit workout'), findsOneWidget);
+    expect(find.text('Previous'), findsNothing);
     expect(find.byType(LogSetCard), findsNWidgets(2));
     expect(tester.takeException(), isNull);
-    await teardown(tester);
-  });
-
-  testWidgets('the pencil route opens straight in Edit mode', (tester) async {
-    await pumpScreen(tester, startEditing: true);
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
-    await tester.pump();
-    expect(find.text('Edit Workout'), findsOneWidget);
-    expect(find.byType(LogSetCard), findsNWidgets(2));
     await teardown(tester);
   });
 
@@ -102,12 +104,12 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    expect(find.text('6:00 PM'), findsOneWidget);
+    expect(find.text('November 3, 2026, 6:00 PM'), findsOneWidget);
     expect(find.text('Duration'), findsNothing);
 
     await settle(tester, () => tester.tap(find.text('Edit')));
-    await settle(tester, () => tester.tap(find.widgetWithText(TextButton, 'Save')));
-    expect(find.text('Workout updated'), findsOneWidget);
+    await settle(tester, () => tester.tap(find.text('Save changes')));
+    expect(find.text('Changes saved'), findsOneWidget);
     await teardown(tester);
   });
 
@@ -125,7 +127,7 @@ void main() {
     await tester.pump();
     await settle(tester, () => tester.tap(find.text('Edit')));
     expect(tester.widget<LogSetCard>(find.byType(LogSetCard).first).variant, LogSetCardVariant.weighted);
-    await settle(tester, () => tester.tap(find.widgetWithText(TextButton, 'Save')));
+    await settle(tester, () => tester.tap(find.text('Save changes')));
 
     final log = await tester.runAsync(
         () => (db.select(db.exerciseLogs)..where((t) => t.exerciseName.equals('Bench Press'))).getSingle());
@@ -141,11 +143,14 @@ void main() {
   });
 
   // The detail screen pushes /add_exercise; this stand-in picks one exercise.
-  Future<void> pumpRouted(WidgetTester tester) async {
+  Future<void> pumpRouted(WidgetTester tester, {bool edit = true}) async {
+    tall(tester);
     await tester.runAsync(seed);
     final router = GoRouter(
-      initialLocation: '/workout/w1',
+      initialLocation: '/',
       routes: [
+        GoRoute(path: '/', builder: (context, _) => Scaffold(body: TextButton(onPressed: () => context.push('/workout/w1'), child: const Text('open')))),
+        GoRoute(path: '/exercise_page/:name', builder: (_, state) => Scaffold(body: Text('page of ${state.pathParameters['name']}'))),
         GoRoute(
           path: '/workout/:id',
           builder: (_, state) => WorkoutDetailScreen(workoutId: state.pathParameters['id']!),
@@ -164,14 +169,15 @@ void main() {
     addTearDown(router.dispose);
     await tester.runAsync(() async {
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await Future.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    await settle(tester, () => tester.tap(find.text('Edit')));
+    await settle(tester, () => tester.tap(find.text('open')));
+    await tester.pumpAndSettle();
+    await settle(tester, () async {});
+    if (edit) await settle(tester, () => tester.tap(find.text('Edit')));
   }
 
   Future<void> addCurl(WidgetTester tester) async {
-    await tester.scrollUntilVisible(find.text('Add exercise'), 300, scrollable: find.byType(Scrollable).first);
     await settle(tester, () => tester.tap(find.text('Add exercise')));
     await tester.pumpAndSettle();
     await settle(tester, () => tester.tap(find.text('pick curl')));
@@ -179,7 +185,7 @@ void main() {
   }
 
   Future<void> saveWorkout(WidgetTester tester) async {
-    await settle(tester, () => tester.tap(find.widgetWithText(TextButton, 'Save')));
+    await settle(tester, () => tester.tap(find.text('Save changes')));
     await tester.pump();
   }
 
@@ -227,6 +233,77 @@ void main() {
     await saveWorkout(tester);
     final bench = await tester.runAsync(() => (db.select(db.exerciseLogs)..where((t) => t.exerciseName.equals('Bench Press'))).getSingle());
     expect(bench!.notes, 'Paused reps');
+    await teardown(tester);
+  });
+
+  testWidgets('an exercise opens its page', (tester) async {
+    await pumpRouted(tester, edit: false);
+    await tester.tap(find.text('Bench Press'));
+    await tester.pumpAndSettle();
+    expect(find.text('page of Bench Press'), findsOneWidget);
+    await teardown(tester);
+  });
+
+  testWidgets('delete asks, leaves the page, and can be undone', (tester) async {
+    await pumpRouted(tester, edit: false);
+    Future<int> count() async => (await tester.runAsync(() => db.select(db.exerciseLogs).get()))!.length;
+
+    await tester.tap(find.text('Delete workout'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep workout'));
+    await tester.pumpAndSettle();
+    expect(await count(), 2);
+
+    await tester.tap(find.text('Delete workout'));
+    await tester.pumpAndSettle();
+    await settle(tester, () => tester.tap(find.text('Delete workout').last));
+    await tester.pumpAndSettle();
+    expect(await count(), 0);
+    expect(find.text('open'), findsOneWidget); // back where the user came from
+    expect(find.text('Workout deleted'), findsOneWidget);
+
+    await settle(tester, () => tester.tap(find.text('Undo')));
+    expect(await count(), 2);
+    await teardown(tester);
+  });
+
+  testWidgets('a removed exercise comes back with Undo; a change is not lost without a question', (tester) async {
+    await pumpRouted(tester);
+    await tester.tap(find.text('Remove').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(LogSetCard), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<LogSetCard>(find.byType(LogSetCard).first).exerciseName, 'Bench Press');
+
+    await tester.tap(find.bySemanticsLabel('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit workout'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('60 kg × 8'), findsOneWidget);
+    await teardown(tester);
+  });
+
+  testWidgets('the start of a workout of years ago is not moved to last year', (tester) async {
+    await tester.runAsync(() async {
+      await seed();
+      await (db.update(db.workouts)..where((t) => t.id.equals('w1'))).write(
+          WorkoutsCompanion(startTime: Value(DateTime(2023, 5, 3, 18)), endTime: Value(DateTime(2023, 5, 3, 19))));
+      tall(tester);
+      await tester.pumpWidget(const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')));
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(find.text('May 3, 2023'), findsOneWidget);
     await teardown(tester);
   });
 }

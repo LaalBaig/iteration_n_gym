@@ -29,13 +29,16 @@ class BottomActionBar extends StatelessWidget {
       );
 }
 
-/// A page under a [BottomActionBar]. While the user types the bar makes room.
+/// A page under a [BottomActionBar], or without one when [button] is null. While the user types the bar makes room.
 class ActionPage extends StatelessWidget {
-  const ActionPage({super.key, required this.button, required this.children, this.onBack, this.trailing, this.extraBottom = 0});
+  const ActionPage({super.key, this.button, required this.children, this.onBack, this.closes = false, this.trailing, this.extraBottom = 0});
 
-  final Widget button;
+  final Widget? button;
   final List<Widget> children;
   final VoidCallback? onBack;
+
+  /// Leaving throws something away: a cross labelled "Cancel", not "Back".
+  final bool closes;
 
   /// At the right, in line with "Back".
   final Widget? trailing;
@@ -60,7 +63,7 @@ class ActionPage extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 4),
                   child: Row(
                     children: [
-                      AppBackButton(onTap: onBack!),
+                      AppBackButton(onTap: onBack!, closes: closes),
                       const Spacer(),
                       if (trailing != null) Padding(padding: const EdgeInsets.only(right: 4), child: trailing),
                     ],
@@ -80,7 +83,8 @@ class ActionPage extends StatelessWidget {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                       ),
                     ),
-                    if (!typing) Positioned(left: 0, right: 0, bottom: 0, child: BottomActionBar(child: button)),
+                    if (!typing && button != null)
+                      Positioned(left: 0, right: 0, bottom: 0, child: BottomActionBar(child: button!)),
                   ],
                 ),
               ),
@@ -93,20 +97,21 @@ class ActionPage extends StatelessWidget {
 }
 
 class AppBackButton extends StatelessWidget {
-  const AppBackButton({super.key, required this.onTap});
+  const AppBackButton({super.key, required this.onTap, this.closes = false});
 
   final VoidCallback onTap;
+  final bool closes;
 
   @override
   Widget build(BuildContext context) => Semantics(
         button: true,
-        label: 'Back',
+        label: closes ? 'Cancel' : 'Back',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: const SizedBox.square(
+          child: SizedBox.square(
             dimension: AppSize.touch,
-            child: Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+            child: Icon(closes ? Icons.close_rounded : Icons.arrow_back_ios_new_rounded, size: closes ? 26 : 22),
           ),
         ),
       );

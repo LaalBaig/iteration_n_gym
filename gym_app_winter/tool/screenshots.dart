@@ -21,6 +21,8 @@ import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
 import 'package:gym_app_winter/screens/see_all_history_screen.dart';
+import 'package:gym_app_winter/screens/workout_detail_screen.dart';
+import 'package:gym_app_winter/screens/workout_history_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
@@ -184,6 +186,38 @@ void main() {
     testWidgets('exercise large ${b.name}', (t) => page(t, 'large', 'Bench Press', textScale: 1.3));
     testWidgets('exercise running ${b.name}', (t) => page(t, 'running', 'Bench Press', size: phone, minimized: true));
     testWidgets('exercise sessions ${b.name}', (t) => page(t, 'sessions', '', home: const SeeAllHistoryScreen(exerciseName: 'Squat'), size: phone));
+  }
+
+  // History and one past workout.
+  for (final b in Brightness.values) {
+    Future<void> history(WidgetTester t, String name, {String? type, List<Finder> taps = const [], Size size = const Size(390, 844), double textScale = 1, String? sql, Widget home = const WorkoutHistoryScreen()}) =>
+        shot(t, 'history-$name-${b.name}', brightness: b, home: home, size: size, textScale: textScale,
+            prepare: (db) async => sql == null ? null : db.customStatement(sql), act: () async {
+          if (type != null) await t.enterText(find.byType(TextField), type);
+          await t.pump();
+          for (final tap in taps) {
+            await t.ensureVisible(tap.last);
+            await t.tap(tap.last);
+            await t.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+            await t.pump(const Duration(milliseconds: 500));
+          }
+        });
+    final calendar = find.byIcon(Icons.calendar_today_outlined);
+    testWidgets('history list ${b.name}', (t) => history(t, 'list'));
+    testWidgets('history search ${b.name}', (t) => history(t, 'search', type: 'squat'));
+    testWidgets('history none ${b.name}', (t) => history(t, 'none', type: 'zzz'));
+    testWidgets('history calendar ${b.name}', (t) => history(t, 'calendar', taps: [calendar]));
+    testWidgets('history new ${b.name}', (t) => history(t, 'new', sql: 'delete from workouts'));
+    testWidgets('history small ${b.name}', (t) => history(t, 'small', size: const Size(320, 568)));
+    testWidgets('history smallcalendar ${b.name}', (t) => history(t, 'smallcalendar', size: const Size(320, 568), taps: [calendar]));
+    testWidgets('history large ${b.name}', (t) => history(t, 'large', textScale: 1.3));
+
+    final id = Platform.environment['SHOT_WORKOUT'] ?? '';
+    final page = WorkoutDetailScreen(workoutId: id);
+    testWidgets('history past ${b.name}', (t) => history(t, 'past', home: page, size: const Size(390, 1276)));
+    testWidgets('history edit ${b.name}', (t) => history(t, 'edit', home: page, size: const Size(390, 1276), taps: [find.text('Edit')]));
+    testWidgets('history smalledit ${b.name}', (t) => history(t, 'smalledit', home: page, size: const Size(320, 900), taps: [find.text('Edit')]));
+    testWidgets('history delete ${b.name}', (t) => history(t, 'delete', home: page, taps: [find.text('Delete workout')]));
   }
 
   testWidgets('routine sheet', (t) => shot(t, 'sheet-dark', act: () => t.tap(find.byIcon(Icons.more_horiz_rounded).first)));

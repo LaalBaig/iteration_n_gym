@@ -73,7 +73,6 @@ class AppRouter {
         path: '/workout/:workoutId',
         builder: (context, state) => WorkoutDetailScreen(
           workoutId: state.pathParameters['workoutId']!,
-          startEditing: state.uri.queryParameters['edit'] == '1',
         ),
       ),
       GoRoute(

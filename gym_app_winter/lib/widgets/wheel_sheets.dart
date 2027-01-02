@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
@@ -303,23 +305,27 @@ Future<T?> _showValueSheet<T extends Object>(
   return saved == true && picked != value ? picked : null;
 }
 
-/// The day and time a finished workout started; its [length] stays.
-Future<DateTime?> showStartDaySheet(BuildContext context, DateTime start, Duration length) {
-  const daysBack = 365;
+/// The day and time a finished workout started; its [length] stays. Null for
+/// sets logged outside a workout, which have none.
+Future<DateTime?> showStartDaySheet(BuildContext context, DateTime start, Duration? length) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
+  // A year back from today, or from the workout when that is earlier.
+  final daysBack = 365 + max<int>(0, DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(start.year, start.month, start.day)).inDays);
   DateTime dayAt(int i) => DateTime(today.year, today.month, today.day - daysBack + i);
   final startDay = DateTime(start.year, start.month, start.day);
   // By calendar day; a difference in hours would be wrong when clocks change.
   final first = List.generate(daysBack + 1, (i) => i).lastWhere((i) => !dayAt(i).isAfter(startDay), orElse: () => 0);
   return _showValueSheet<DateTime>(
     context,
-    title: 'Workout started at',
+    title: length == null ? 'Logged at' : 'Workout started at',
     value: start,
     isAllowed: (picked) => !picked.isAfter(now),
     explain: (picked) => picked.isAfter(now)
         ? 'This time is later than now.'
-        : 'The duration stays ${formatLength(length)}. The end moves too.',
+        : length == null
+            ? 'The sets move to this day and time.'
+            : 'The duration stays ${formatLength(length)}. The end moves too.',
     columns: (context, picked, onChanged) => [
       _Column(
         key: const ValueKey('day'),
@@ -327,7 +333,7 @@ Future<DateTime?> showStartDaySheet(BuildContext context, DateTime start, Durati
         count: daysBack + 1,
         loops: false,
         initial: first,
-        label: (i) => i == daysBack ? 'Today' : DateFormat('EEE, MMM d').format(dayAt(i)),
+        label: (i) => i == daysBack ? 'Today' : DateFormat(daysBack - i < 300 ? 'EEE, MMM d' : 'MMM d, y').format(dayAt(i)),
         onChanged: (i) {
           final day = dayAt(i);
           onChanged(DateTime(day.year, day.month, day.day, picked.hour, picked.minute));

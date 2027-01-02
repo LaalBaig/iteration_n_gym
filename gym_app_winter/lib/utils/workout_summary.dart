@@ -109,13 +109,7 @@ class WorkoutRecap {
     List<LogWithWorkoutAndExercise> earlier,
   ) {
     final exercise = own.first.exercise;
-    final current = exercise.id.isEmpty
-        ? variantFromLogs([for (final l in own) l.log])
-        : variantFor(
-            trackingType: exercise.trackingType,
-            exerciseType: exercise.exerciseType,
-            category: exercise.category,
-          );
+    final current = exerciseVariant(exercise, [for (final l in own) l.log]);
     final variant = loggedVariant(own.first.log, current);
     // Sets from before a change of type can't be compared.
     final comparable = [for (final l in earlier) if (loggedVariant(l.log, current) == variant) l];

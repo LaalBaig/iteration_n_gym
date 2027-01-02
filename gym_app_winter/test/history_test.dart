@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/utils/workout_history.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
 
 ExerciseLog _log(String name, {double weight = 0, int reps = 0, int? time, int id = 1}) => ExerciseLog(
@@ -15,58 +16,87 @@ ExerciseLog _log(String name, {double weight = 0, int reps = 0, int? time, int i
       time: time,
     );
 
-WorkoutWithLogs _workout(String id, DateTime start, List<String> exercises, {String? description}) =>
-    WorkoutWithLogs(
-      workout: Workout(id: id, startTime: start, isStandalone: false, description: description),
-      logs: [for (final e in exercises) _log(e, weight: 50, reps: 5)],
-    );
-
 void main() {
-  group('formatLoggedSet', () {
-    test('weighted, bodyweight and timed sets', () {
-      expect(formatLoggedSet(_log('Bench', weight: 60, reps: 8)), '60kg x 8');
-      expect(formatLoggedSet(_log('Bench', weight: 22.5, reps: 10)), '22.5kg x 10');
-      expect(formatLoggedSet(_log('Push Up', reps: 12)), '12 reps');
-    });
+  group('past workouts', () {
+    LogWithWorkoutAndExercise full(ExerciseLog log, Workout w, {String category = 'Chest'}) => LogWithWorkoutAndExercise(
+          log: log,
+          workout: w,
+          exercise: Exercise(
+            id: log.exerciseName, name: log.exerciseName, category: category, lastLog: '', isDeleted: false, isTracked: true,
+          ),
+        );
+    var id = 0;
+    PastWorkout past(String wid, DateTime start, List<String> names, {String? description, bool standalone = false}) {
+      final w = Workout(
+        id: wid, startTime: start, endTime: start.add(const Duration(minutes: 50)), isStandalone: standalone, description: description,
+      );
+      final logs = [for (final n in names) _log(n, weight: 50, reps: 5, id: ++id)];
+      return pastWorkouts([WorkoutWithLogs(workout: w, logs: logs)], [for (final l in logs) full(l, w)]).single;
+    }
 
-    test('timed sets read the time column (were shown as "0kg x 0")', () {
-      expect(formatLoggedSet(_log('Plank', time: 90)), '01:30');
-    });
-
-    test('pre-v11 timed sets that kept seconds in weight', () {
-      expect(formatLoggedSet(_log('Plank', weight: 45)), '00:45');
-    });
-  });
-
-  group('filterHistory', () {
-    final now = DateTime(2026, 11, 6, 12);
     final items = [
-      _workout('a', DateTime(2026, 11, 5), ['Bench Press', 'Squat']),
-      _workout('b', DateTime(2026, 10, 20), ['Deadlift'], description: 'Felt heavy today'),
-      _workout('c', DateTime(2026, 2, 1), ['Bench Press']),
-      _workout('d', DateTime(2025, 12, 30), ['Pull Up']),
+      past('a', DateTime(2026, 11, 5, 18), ['Bench Press', 'Squat']),
+      past('a0', DateTime(2026, 11, 5, 8), ['Incline Press', 'Bench Press'], standalone: true),
+      past('b', DateTime(2026, 10, 20), ['Deadlift'], description: 'Felt heavy today'),
+      past('c', DateTime(2025, 11, 1), []),
     ];
-    List<String> ids(List<WorkoutWithLogs> l) => l.map((w) => w.workout.id).toList();
+    List<String> ids(String query) => [for (final h in searchHistory(items, query)) h.workout.workout.id];
 
-    test('periods', () {
-      expect(ids(filterHistory(items, now: now)), ['a', 'b', 'c', 'd']);
-      expect(ids(filterHistory(items, period: HistoryPeriod.week, now: now)), ['a']);
-      expect(ids(filterHistory(items, period: HistoryPeriod.month, now: now)), ['a', 'b']);
-      expect(ids(filterHistory(items, period: HistoryPeriod.year, now: now)), ['a', 'b', 'c']);
+    test('search: exercise names and description, every word, any case', () {
+      expect(ids(''), ['a', 'a0', 'b', 'c']);
+      expect(ids('bench'), ['a', 'a0']);
+      expect(ids('HEAVY'), ['b']);
+      expect(ids('bench squat'), ['a']);
+      expect(ids('bench deadlift'), isEmpty);
     });
 
-    test('query matches exercise names and description, case-insensitively', () {
-      expect(ids(filterHistory(items, query: 'bench', now: now)), ['a', 'c']);
-      expect(ids(filterHistory(items, query: 'HEAVY', now: now)), ['b']);
+    test('a hit names the exercises that match, not when the description or several together match', () {
+      List<List<String>> hits(String q) => [for (final h in searchHistory(items, q)) [for (final e in h.exercises) e.name]];
+      expect(hits('press'), [['Bench Press'], ['Incline Press', 'Bench Press']]);
+      expect(hits('heavy'), [<String>[]]);
+      expect(hits('bench squat'), [<String>[]]);
+      expect(hits(''), everyElement(isEmpty));
     });
 
-    test('every word must match', () {
-      expect(ids(filterHistory(items, query: 'bench squat', now: now)), ['a']);
-      expect(ids(filterHistory(items, query: 'bench deadlift', now: now)), isEmpty);
+    test('months keep the order, the same month of two years is two', () {
+      final months = byMonth(searchHistory(items, ''));
+      expect([for (final m in months) (m.month, m.hits.length)], [
+        (DateTime(2026, 11), 2), (DateTime(2026, 10), 1), (DateTime(2025, 11), 1),
+      ]);
     });
 
-    test('query and period combine', () {
-      expect(ids(filterHistory(items, query: 'bench', period: HistoryPeriod.week, now: now)), ['a']);
+    test('a day lists its workouts from morning to evening', () {
+      expect([for (final w in byDay(items)[DateTime(2026, 11, 5)]!) w.workout.id], ['a0', 'a']);
+    });
+
+    test('title and length', () {
+      expect(items[0].title, 'Bench Press, Squat');
+      expect(past('x', DateTime(2026), ['A', 'B', 'C']).title, 'A, B, C');
+      expect(past('x', DateTime(2026), ['A', 'B', 'C', 'D']).title, 'A, B and\u00a02\u00a0more');
+      expect(items[3].title, 'No sets logged');
+      expect(items[0].length, const Duration(minutes: 50));
+      expect(items[1].length, isNull); // logged outside a workout
+    });
+
+    test('records count once per exercise, and volume uses the body weight of that workout', () {
+      final w1 = Workout(id: 'w1', startTime: DateTime(2026, 1, 1), isStandalone: false);
+      final w2 = Workout(id: 'w2', startTime: DateTime(2026, 1, 2), isStandalone: false, bodyweightKg: 70);
+      final first = [_log('Bench', weight: 50, reps: 5, id: 101), _log('Dips', reps: 5, id: 102)];
+      final second = [
+        _log('Bench', weight: 60, reps: 5, id: 103),
+        _log('Bench', weight: 70, reps: 5, id: 104),
+        _log('Dips', reps: 4, id: 105),
+      ];
+      LogWithWorkoutAndExercise of(ExerciseLog l, Workout w) =>
+          full(l, w, category: l.exerciseName == 'Dips' ? 'Bodyweight' : 'Chest');
+      final [late, early] = pastWorkouts(
+        [WorkoutWithLogs(workout: w2, logs: second), WorkoutWithLogs(workout: w1, logs: first)],
+        [for (final l in first) of(l, w1), for (final l in second) of(l, w2)],
+      );
+      expect((early.records, late.records), (0, 1));
+      expect(late.recordIds, {103, 104});
+      expect(late.volumeKg, 300 + 350 + 4 * 70);
+      expect(late.exercises.last.variant, LogSetCardVariant.bodyweight);
     });
   });
 

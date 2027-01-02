@@ -115,13 +115,7 @@ List<LogWithWorkoutAndExercise> recordSets(List<LogWithWorkoutAndExercise> logs)
   final result = <LogWithWorkoutAndExercise>[];
   for (final ofExercise in byExercise.values) {
     final exercise = ofExercise.first.exercise;
-    final variant = exercise.id.isEmpty
-        ? variantFromLogs([for (final l in ofExercise) l.log])
-        : variantFor(
-            trackingType: exercise.trackingType,
-            exerciseType: exercise.exerciseType,
-            category: exercise.category,
-          );
+    final variant = exerciseVariant(exercise, [for (final l in ofExercise) l.log]);
     final records = recordLogIds(
       [for (final l in ofExercise) ExerciseLogWithWorkout(log: l.log, workout: l.workout)],
       variant,
@@ -133,9 +127,18 @@ List<LogWithWorkoutAndExercise> recordSets(List<LogWithWorkoutAndExercise> logs)
 
 String _exerciseKey(LogWithWorkoutAndExercise l) => l.log.exerciseId ?? l.log.exerciseName;
 
-/// How many records were set from [from] on: each exercise counts once per
-/// workout, and never in the first workout that has it.
-int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) => {
+/// How many records were set from [from] on, counted as in [recordCounts].
+int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) => recordCounts([
       for (final l in recordSets(logs))
-        if (!l.workout.startTime.isBefore(from)) (_exerciseKey(l), l.workout.id),
-    }.length;
+        if (!l.workout.startTime.isBefore(from)) l,
+    ]).values.fold(0, (sum, n) => sum + n);
+
+/// Records by workout id, from [recordSets]: each exercise counts once per
+/// workout, and never in the first workout that has it.
+Map<String, int> recordCounts(List<LogWithWorkoutAndExercise> records) {
+  final exercises = <String, Set<String>>{};
+  for (final l in records) {
+    exercises.putIfAbsent(l.workout.id, () => {}).add(_exerciseKey(l));
+  }
+  return exercises.map((id, names) => MapEntry(id, names.length));
+}

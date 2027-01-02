@@ -1,25 +1,34 @@
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
-import 'package:gym_app_winter/utils/weight_utils.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/models/catalog_exercise.dart';
-import 'package:gym_app_winter/screens/workout_history_screen.dart' show confirmAndDeleteWorkout;
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/exercise_progress.dart' show formatSet;
 import 'package:gym_app_winter/utils/history_utils.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart' show formatStatNumber;
+import 'package:gym_app_winter/utils/weight_utils.dart';
+import 'package:gym_app_winter/utils/workout_history.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:gym_app_winter/widgets/entry_row.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
+import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
+import 'package:gym_app_winter/widgets/workout_parts.dart';
+import 'package:intl/intl.dart';
 
-/// One past workout: read-only by default, with an Edit mode that changes
-/// its times, description and sets and saves them in one transaction.
+/// One past workout. "Edit" changes its time, description and sets, and saves
+/// them together; "Delete workout" is at the end of the page.
 class WorkoutDetailScreen extends StatefulWidget {
-  const WorkoutDetailScreen({super.key, required this.workoutId, this.startEditing = false});
+  const WorkoutDetailScreen({super.key, required this.workoutId});
 
   final String workoutId;
-
-  /// Open straight in Edit mode (the pencil on a history card).
-  final bool startEditing;
 
   @override
   State<WorkoutDetailScreen> createState() => _WorkoutDetailScreenState();
@@ -54,13 +63,20 @@ class _EditedExercise {
 }
 
 class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
-  late final Stream<WorkoutWithLogs?> _stream =
-      DatabaseService().db.watchWorkoutWithLogs(widget.workoutId);
+  /// With all sets ever logged, to know which were a record.
+  late final Stream<PastWorkout?> _stream = DatabaseService().db.watchWorkoutWithLogs(widget.workoutId).asyncMap(
+        (item) async => item == null
+            ? null
+            : pastWorkouts([item], await DatabaseService().db.watchAllLogsWithWorkoutAndExercise().first).single,
+      );
+
+  /// Still shown while the page closes after "Delete".
+  PastWorkout? _shown;
 
   bool _editing = false;
-  bool _autoEditStarted = false;
   bool _dirty = false;
   bool _saving = false;
+  bool _deleting = false;
   late DateTime _start;
   late DateTime _end;
   bool _isStandalone = false;
@@ -74,87 +90,72 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _startEditing(WorkoutWithLogs item) async {
-    final db = DatabaseService().db;
-    final edited = <_EditedExercise>[];
-    for (final entry in item.logsByExercise.entries) {
-      final logs = entry.value;
-      final exerciseId = logs.first.exerciseId;
-      final row = exerciseId == null
-          ? null
-          : await (db.select(db.exercises)..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
-      final variant = row == null
-          ? variantFromLogs(logs)
-          : loggedVariant(
-              logs.first,
-              variantFor(trackingType: row.trackingType, exerciseType: row.exerciseType, category: row.category),
-            );
-      edited.add(_EditedExercise(
-        key: _nextKey++,
-        name: entry.key,
-        exerciseId: exerciseId,
-        variant: variant,
-        loggedAs: logs.first.loggedAs,
-        sets: logsToSetMaps(logs, variant),
-        note: logs.first.notes ?? '',
-      ));
-    }
-    if (!mounted) return;
-    setState(() {
-      _start = item.workout.startTime;
-      _end = item.workout.endTime ?? item.workout.startTime;
-      _isStandalone = item.workout.isStandalone;
-      _descriptionController.text = item.workout.description ?? '';
-      _exercises = edited;
-      _dirty = false;
-      _editing = true;
-    });
-  }
+  void _message(String text, {VoidCallback? onUndo}) =>
+      showAppMessage(context, text, bottom: BottomActionBar.heightOf(context) + 8, onUndo: onUndo);
+
+  void _startEditing(PastWorkout item) => setState(() {
+        _start = item.start;
+        _end = item.workout.endTime ?? item.start;
+        _isStandalone = item.workout.isStandalone;
+        _descriptionController.text = item.workout.description ?? '';
+        _exercises = [
+          for (final e in item.exercises)
+            _EditedExercise(
+              key: _nextKey++,
+              name: e.name,
+              exerciseId: e.logs.first.exerciseId,
+              variant: e.variant,
+              loggedAs: e.logs.first.loggedAs,
+              sets: logsToSetMaps(e.logs, e.variant),
+              note: e.logs.first.notes ?? '',
+            ),
+        ];
+        _dirty = false;
+        _editing = true;
+      });
 
   Future<void> _cancelEditing() async {
-    if (_dirty && await _confirmDiscardChanges() != true) return;
-    if (!mounted) return;
+    if (_saving) return;
     FocusScope.of(context).unfocus();
-    setState(() => _editing = false);
-    // Came in through the pencil: cancelling goes back where they were.
-    if (widget.startEditing) context.pop();
+    if (_dirty &&
+        !await showAppQuestion(
+          context,
+          title: 'Discard changes?',
+          text: 'Your edits to this workout will be lost.',
+          confirm: 'Discard changes',
+          keep: 'Keep editing',
+        )) {
+      return;
+    }
+    if (mounted) setState(() => _editing = false);
   }
 
-  Future<bool?> _confirmDiscardChanges() {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: colorScheme.surface,
-        title: Text("Discard changes?", style: TextStyle(color: colorScheme.onSurface)),
-        content: Text(
-          "Your edits to this workout will be lost.",
-          style: TextStyle(color: colorScheme.onSurface),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text("Keep editing", style: TextStyle(color: colorScheme.primary)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text("Discard", style: TextStyle(color: colorScheme.error)),
-          ),
-        ],
-      ),
+  Future<void> _delete(Workout workout) async {
+    if (_deleting) return;
+    final confirmed = await showAppQuestion(
+      context,
+      title: 'Delete this workout?',
+      text: 'Its sets leave your history. Your records and stats are counted again without them.',
+      confirm: 'Delete workout',
+      keep: 'Keep workout',
     );
+    if (!confirmed || !mounted) return;
+    _deleting = true;
+    final db = DatabaseService().db;
+    final logs = await db.getLogsForWorkout(workout.id);
+    await db.deleteWorkout(workout.id);
+    if (!mounted) return;
+    _message('Workout deleted', onUndo: () => db.restoreWorkout(workout, logs));
+    context.pop();
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     FocusScope.of(context).unfocus();
-    final messenger = ScaffoldMessenger.of(context);
 
     // A standalone log starts and ends at the same moment.
     if (_isStandalone ? _end.isBefore(_start) : !_end.isAfter(_start)) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text("The end time must be after the start time."),
-        behavior: SnackBarBehavior.floating,
-      ));
+      _message('The end must be after the start. Change the duration.');
       return;
     }
 
@@ -164,65 +165,67 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     ].where((e) => e.$2.isNotEmpty).toList();
 
     if (toSave.isEmpty) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text("A workout needs at least one set. Delete it instead if you don't want it."),
-        behavior: SnackBarBehavior.floating,
-      ));
+      _message('A workout needs at least one set. You can also delete the workout.');
       return;
     }
 
     setState(() => _saving = true);
-    final db = DatabaseService().db;
-    // Added exercises get a catalog row only now that they have sets.
-    for (final (exercise, _) in toSave) {
-      final added = exercise.added;
-      if (added == null || exercise.exerciseId != null) continue;
-      exercise.exerciseId = await db.ensureExerciseRow(
-        id: added.id,
-        name: added.name,
-        category: added.category,
-        exerciseType: added.exerciseType,
-        trackingType: added.trackingType,
-        muscles: added.muscles,
-      );
-    }
-
-    final logs = <ExerciseLogsCompanion>[];
-    for (final (exercise, valid) in toSave) {
-      for (var i = 0; i < valid.length; i++) {
-        final set = valid[i];
-        final timed = exercise.variant == LogSetCardVariant.timed;
-        logs.add(ExerciseLogsCompanion.insert(
-          workoutId: widget.workoutId,
-          exerciseId: Value(exercise.exerciseId),
-          exerciseName: exercise.name,
-          loggedAs: Value(exercise.loggedAs),
-          setNumber: i + 1,
-          weight: exercise.variant == LogSetCardVariant.weighted ? setWeight(set) : 0,
-          reps: timed ? 0 : (set['reps'] as int?) ?? 0,
-          time: timed ? Value((set['time'] as int?) ?? 0) : const Value.absent(),
-          notes: i == 0 && exercise.note.isNotEmpty ? Value(exercise.note) : const Value.absent(),
-        ));
+    try {
+      final db = DatabaseService().db;
+      // Added exercises get a catalog row only now that they have sets.
+      for (final (exercise, _) in toSave) {
+        final added = exercise.added;
+        if (added == null || exercise.exerciseId != null) continue;
+        exercise.exerciseId = await db.ensureExerciseRow(
+          id: added.id,
+          name: added.name,
+          category: added.category,
+          exerciseType: added.exerciseType,
+          trackingType: added.trackingType,
+          muscles: added.muscles,
+        );
       }
-    }
 
-    final description = _descriptionController.text.trim();
-    await db.updateWorkoutWithLogs(
-      workoutId: widget.workoutId,
-      startTime: _start,
-      endTime: _end,
-      description: description.isEmpty ? null : description,
-      logs: logs,
-    );
+      final logs = <ExerciseLogsCompanion>[];
+      for (final (exercise, valid) in toSave) {
+        for (var i = 0; i < valid.length; i++) {
+          final set = valid[i];
+          final timed = exercise.variant == LogSetCardVariant.timed;
+          logs.add(ExerciseLogsCompanion.insert(
+            workoutId: widget.workoutId,
+            exerciseId: Value(exercise.exerciseId),
+            exerciseName: exercise.name,
+            loggedAs: Value(exercise.loggedAs),
+            setNumber: i + 1,
+            weight: exercise.variant == LogSetCardVariant.weighted ? setWeight(set) : 0,
+            reps: timed ? 0 : (set['reps'] as int?) ?? 0,
+            time: timed ? Value((set['time'] as int?) ?? 0) : const Value.absent(),
+            notes: i == 0 && exercise.note.isNotEmpty ? Value(exercise.note) : const Value.absent(),
+          ));
+        }
+      }
+
+      final description = _descriptionController.text.trim();
+      await db.updateWorkoutWithLogs(
+        workoutId: widget.workoutId,
+        startTime: _start,
+        endTime: _end,
+        description: description.isEmpty ? null : description,
+        logs: logs,
+      );
+    } catch (e) {
+      debugPrint('Saving the changes failed: $e');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _message('The changes could not be saved. Try again.');
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _saving = false;
       _editing = false;
     });
-    messenger.showSnackBar(const SnackBar(
-      content: Text("Workout updated"),
-      behavior: SnackBarBehavior.floating,
-    ));
+    _message('Changes saved');
   }
 
   Future<void> _addExercise() async {
@@ -232,10 +235,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     final picked = await context.push<CatalogExercise>('/add_exercise?mode=routine');
     if (picked == null || !mounted) return;
     if (_exercises.any((e) => e.name == picked.name)) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text("${picked.name} is already in this workout"),
-        behavior: SnackBarBehavior.floating,
-      ));
+      _message('${picked.name} is already in this workout');
       return;
     }
     setState(() {
@@ -256,445 +256,239 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     });
   }
 
-  Future<void> _selectStart() async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _start,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_start),
-      helpText: "WORKOUT STARTED AT",
-    );
-    if (time == null) return;
-    // Moving the start keeps the workout's length, as on the save screen.
-    final length = _end.difference(_start);
+  void _removeExercise(_EditedExercise exercise) {
+    final index = _exercises.indexOf(exercise);
     setState(() {
-      _start = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-      _end = _start.add(length);
+      _exercises.removeAt(index);
       _dirty = true;
     });
-  }
-
-  Future<void> _selectEnd() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_end),
-      helpText: "WORKOUT ENDED AT",
-    );
-    if (picked == null) return;
-    var end = DateTime(_start.year, _start.month, _start.day, picked.hour, picked.minute);
-    // An end earlier than the start means the session ran past midnight.
-    if (!end.isAfter(_start)) end = end.add(const Duration(days: 1));
-    setState(() {
-      _end = end;
-      _dirty = true;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return StreamBuilder<WorkoutWithLogs?>(
-      stream: _stream,
-      builder: (context, snapshot) {
-        final item = snapshot.data;
-        final loading = snapshot.connectionState == ConnectionState.waiting && item == null;
-        if (widget.startEditing && item != null && !_autoEditStarted) {
-          _autoEditStarted = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) => _startEditing(item));
-        }
-
-        return PopScope(
-          canPop: !_editing,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _cancelEditing();
-          },
-          child: Scaffold(
-            backgroundColor: theme.scaffoldBackgroundColor,
-            appBar: AppBar(
-              backgroundColor: theme.scaffoldBackgroundColor,
-              elevation: 0,
-              scrolledUnderElevation: 0,
-              leading: IconButton(
-                icon: Icon(_editing ? Icons.close : Icons.arrow_back, color: colorScheme.onSurface),
-                onPressed: () => _editing ? _cancelEditing() : context.pop(),
-              ),
-              title: Text(
-                _editing ? "Edit Workout" : "Workout",
-                style: TextStyle(
-                  color: colorScheme.onSurface,
-                  fontSize: ResponsiveHelper.sp(18),
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              centerTitle: true,
-              actions: [
-                if (item != null && !_editing) ...[
-                  IconButton(
-                    tooltip: "Delete workout",
-                    icon: Icon(Icons.delete_outline, color: colorScheme.onSurfaceVariant),
-                    onPressed: () async {
-                      final deleted = await confirmAndDeleteWorkout(context, item.workout);
-                      if (deleted && context.mounted) context.pop();
-                    },
-                  ),
-                  TextButton(
-                    onPressed: () => _startEditing(item),
-                    child: Text(
-                      "Edit",
-                      style: TextStyle(
-                        color: colorScheme.primary,
-                        fontSize: ResponsiveHelper.sp(16),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-                if (_editing)
-                  TextButton(
-                    onPressed: _saving ? null : _save,
-                    child: Text(
-                      "Save",
-                      style: TextStyle(
-                        color: colorScheme.primary,
-                        fontSize: ResponsiveHelper.sp(16),
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                SizedBox(width: ResponsiveHelper.w(8)),
-              ],
-            ),
-            body: loading
-                ? const Center(child: CircularProgressIndicator())
-                : item == null
-                    ? Center(
-                        child: Text(
-                          "This workout no longer exists.",
-                          style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: ResponsiveHelper.sp(16)),
-                        ),
-                      )
-                    : _editing
-                        ? _buildEditor(colorScheme)
-                        : _buildDetails(item, colorScheme),
-          ),
-        );
+    _message(
+      '${exercise.name} removed',
+      onUndo: () {
+        if (mounted && _editing) setState(() => _exercises.insert(index.clamp(0, _exercises.length), exercise));
       },
     );
   }
 
-  Widget _buildDetails(WorkoutWithLogs item, ColorScheme colorScheme) {
-    final workout = item.workout;
-    final end = workout.endTime;
-    final sameDay = end == null || DateUtils.isSameDay(workout.startTime, end);
-    final timeRange = end == null || !end.isAfter(workout.startTime)
-        ? DateFormat('h:mm a').format(workout.startTime)
-        : '${DateFormat('h:mm a').format(workout.startTime)} – ${DateFormat(sameDay ? 'h:mm a' : 'EEE h:mm a').format(end)}';
+  @override
+  Widget build(BuildContext context) => StreamBuilder<PastWorkout?>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          final isLoaded = snapshot.connectionState != ConnectionState.waiting;
+          if (snapshot.data != null || !_deleting) _shown = snapshot.data;
+          final item = _shown;
+          return PopScope(
+            canPop: !_editing,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) _cancelEditing();
+            },
+            child: ListenableBuilder(
+              listenable: WorkoutManager(),
+              builder: (context, _) {
+                // The bar of a running workout lies above the button and is
+                // then the one solid shape.
+                final hasBar = WorkoutManager().isActive && WorkoutManager().isMinimized;
+                final extraBottom = hasBar ? MinimizedWorkoutBar.height + 8 : 0.0;
+                if (_editing) {
+                  return ActionPage(
+                    key: const ValueKey('edit'),
+                    onBack: _cancelEditing,
+                    closes: true,
+                    extraBottom: extraBottom,
+                    button: AppButton(
+                      label: 'Save changes',
+                      kind: hasBar ? AppButtonKind.raised : AppButtonKind.main,
+                      expand: true,
+                      height: AppSize.mainButton,
+                      onTap: _saving ? null : _save,
+                    ),
+                    children: _buildEditor(),
+                  );
+                }
+                return ActionPage(
+                  key: const ValueKey('view'),
+                  onBack: () => context.pop(),
+                  extraBottom: extraBottom,
+                  trailing: item == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: AppButton(
+                            label: 'Edit',
+                            semanticLabel: 'Edit workout',
+                            onTap: () => _startEditing(item),
+                          ),
+                        ),
+                  children: item != null
+                      ? _buildDetails(context, item)
+                      : [
+                          if (isLoaded)
+                            AppCard(
+                              child: Text(
+                                'This workout was deleted.',
+                                style: AppText.link.copyWith(
+                                  fontWeight: FontWeight.w400,
+                                  color: context.palette.secondary,
+                                ),
+                              ),
+                            ),
+                        ],
+                );
+              },
+            ),
+          );
+        },
+      );
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(ResponsiveHelper.w(24), ResponsiveHelper.h(8), ResponsiveHelper.w(24), ResponsiveHelper.h(32)),
-      children: [
-        Text(
-          DateFormat('EEEE, MMM d, yyyy').format(workout.startTime),
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(24),
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: ResponsiveHelper.h(4)),
-        Text(
-          timeRange,
-          style: TextStyle(fontSize: ResponsiveHelper.sp(14), color: colorScheme.onSurfaceVariant),
-        ),
-        SizedBox(height: ResponsiveHelper.h(20)),
-        Row(
-          children: [
-            if (!workout.isStandalone)
-              Expanded(child: _buildStat("Duration", formatWorkoutDuration(workout.startTime, end), colorScheme)),
-            Expanded(child: _buildStat("Exercises", item.exerciseNames.length.toString(), colorScheme)),
-            Expanded(child: _buildStat("Sets", item.logs.length.toString(), colorScheme)),
+  static const _gap = SizedBox(height: AppSize.margin);
+
+  List<Widget> _buildDetails(BuildContext context, PastWorkout item) {
+    final start = item.start;
+    final end = item.workout.endTime;
+    final length = item.length;
+    String clock(DateTime t) => TimeOfDay.fromDateTime(t).format(context);
+    final until = length == null || end == null || !end.isAfter(start)
+        ? ''
+        : ' to ${DateUtils.isSameDay(start, end) ? '' : '${DateFormat('EEE').format(end)} '}${clock(end)}';
+    return [
+      Semantics(header: true, child: Text(DateFormat('EEEE').format(start), style: AppText.pageTitle)),
+      const SizedBox(height: 4),
+      Text(
+        '${DateFormat('MMMM d, y').format(start)}, ${clock(start)}$until',
+        style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+      ),
+      _gap,
+      AppCard(
+        child: WorkoutTotals(
+          totals: [
+            if (length != null) (value: formatLength(length), label: 'Duration'),
+            (value: '${item.sets}', label: item.sets == 1 ? 'Set' : 'Sets'),
+            if (item.volumeKg > 0) (value: '${formatStatNumber(item.volumeKg)} kg', label: 'Volume'),
           ],
         ),
-        if (workout.description != null && workout.description!.isNotEmpty) ...[
-          SizedBox(height: ResponsiveHelper.h(20)),
-          Text(
-            workout.description!,
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(15),
-              fontStyle: FontStyle.italic,
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        SizedBox(height: ResponsiveHelper.h(20)),
-        Divider(color: colorScheme.outlineVariant, height: 1),
-        for (final entry in item.logsByExercise.entries) _buildExerciseBlock(entry.key, entry.value, colorScheme),
+      ),
+      if (item.description.isNotEmpty) ...[
+        _gap,
+        AppCard(child: Text(item.description, style: AppText.row.copyWith(fontWeight: FontWeight.w400))),
       ],
-    );
+      for (final e in item.exercises) ...[_gap, _ExerciseCard(exercise: e, recordIds: item.recordIds)],
+      _gap,
+      Center(
+        child: AppButton(
+          label: 'Delete workout',
+          kind: AppButtonKind.plain,
+          danger: true,
+          onTap: () => _delete(item.workout),
+        ),
+      ),
+    ];
   }
 
-  Widget _buildExerciseBlock(String name, List<ExerciseLog> logs, ColorScheme colorScheme) {
-    final note = logs.first.notes;
-    return Padding(
-      padding: EdgeInsets.only(top: ResponsiveHelper.h(20)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            name,
-            style: TextStyle(
-              fontSize: ResponsiveHelper.sp(16),
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+  List<Widget> _buildEditor() => [
+        Semantics(header: true, child: Text('Edit workout', style: AppText.pageTitle)),
+        _gap,
+        WorkoutTimeCard(
+          start: _start,
+          end: _end,
+          hasLength: !_isStandalone,
+          onChanged: (start, end) => setState(() {
+            _start = start;
+            _end = end;
+            _dirty = true;
+          }),
+        ),
+        _gap,
+        WorkoutDescriptionCard(
+          controller: _descriptionController,
+          minLines: 1,
+          onChanged: (_) => _dirty = true,
+        ),
+        _gap,
+        for (final exercise in _exercises)
+          Padding(
+            key: ValueKey(exercise.key),
+            padding: const EdgeInsets.only(bottom: AppSize.margin),
+            child: LogSetCard(
+              exerciseName: exercise.name,
+              headerTitle: exercise.name,
+              variant: exercise.variant,
+              showCheckmark: false,
+              showPrevious: false,
+              messageBottom: BottomActionBar.heightOf(context) + 8,
+              initialSets: exercise.sets,
+              onChanged: (sets) {
+                exercise.sets = sets;
+                _dirty = true;
+              },
+              note: exercise.note,
+              onNoteChanged: (note) {
+                exercise.note = note;
+                _dirty = true;
+              },
+              onRemove: () => _removeExercise(exercise),
+              onAddSet: () {},
+              onFinish: (_) {},
             ),
           ),
-          if (note != null && note.isNotEmpty) ...[
-            SizedBox(height: ResponsiveHelper.h(4)),
-            Text(
-              note,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(13),
-                fontStyle: FontStyle.italic,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          SizedBox(height: ResponsiveHelper.h(8)),
-          for (var i = 0; i < logs.length; i++)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(3)),
+        AppButton(
+          label: 'Add exercise',
+          icon: Icons.add_rounded,
+          kind: AppButtonKind.card,
+          expand: true,
+          height: 52,
+          onTap: _saving ? null : _addExercise,
+        ),
+      ];
+}
+
+/// The sets of one exercise; the name opens the page of the exercise.
+class _ExerciseCard extends StatelessWidget {
+  const _ExerciseCard({required this.exercise, required this.recordIds});
+
+  final PastExercise exercise;
+  final Set<int> recordIds;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final note = exercise.logs.first.notes?.trim() ?? '';
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(AppSize.margin, 4, AppSize.margin, AppSize.margin),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BouncingButton(
+            onTap: () => context.push('/exercise_page/${Uri.encodeComponent(exercise.name)}'),
+            semanticLabel: '${exercise.name}, open exercise',
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSize.touch),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: ResponsiveHelper.w(32),
-                    child: Text(
-                      "${i + 1}",
-                      style: TextStyle(
-                        fontSize: ResponsiveHelper.sp(14),
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    formatLoggedSet(logs[i]),
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(15),
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
+                  Expanded(child: Text(exercise.name, style: AppText.section)),
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded, size: 20, color: p.secondary),
                 ],
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStat(String label, String value, ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(12),
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
           ),
-        ),
-        SizedBox(height: ResponsiveHelper.h(4)),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: ResponsiveHelper.sp(18),
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEditor(ColorScheme colorScheme) {
-    final sameDay = DateUtils.isSameDay(_start, _end);
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.only(top: ResponsiveHelper.h(8), bottom: ResponsiveHelper.h(48)),
-        children: [
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24)),
-            child: Column(
+          if (note.isNotEmpty)
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _buildTimeField(
-                        label: "Start",
-                        value: DateFormat('EEE d MMM, h:mm a').format(_start),
-                        icon: Icons.edit_calendar_outlined,
-                        onTap: _selectStart,
-                        colorScheme: colorScheme,
-                      ),
-                    ),
-                    SizedBox(width: ResponsiveHelper.w(12)),
-                    Expanded(
-                      child: _buildTimeField(
-                        label: "End",
-                        value: DateFormat(sameDay ? 'h:mm a' : 'EEE d MMM, h:mm a').format(_end),
-                        icon: Icons.schedule,
-                        onTap: _selectEnd,
-                        colorScheme: colorScheme,
-                      ),
-                    ),
-                  ],
+                Icon(Icons.notes_rounded, size: 18, color: p.secondary),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(note, style: AppText.secondary.copyWith(height: 18 / 14, color: p.secondary)),
                 ),
-                SizedBox(height: ResponsiveHelper.h(8)),
-                Text(
-                  "Duration: ${formatWorkoutDuration(_start, _end)}",
-                  style: TextStyle(fontSize: ResponsiveHelper.sp(13), color: colorScheme.onSurfaceVariant),
-                ),
-                SizedBox(height: ResponsiveHelper.h(20)),
-                Text(
-                  "Description",
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(12),
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                SizedBox(height: ResponsiveHelper.h(8)),
-                TextField(
-                  controller: _descriptionController,
-                  onChanged: (_) => _dirty = true,
-                  maxLines: null,
-                  keyboardType: TextInputType.multiline,
-                  style: TextStyle(fontSize: ResponsiveHelper.sp(15), color: colorScheme.onSurface),
-                  decoration: InputDecoration(
-                    hintText: "How did your workout go?",
-                    hintStyle: TextStyle(color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-                SizedBox(height: ResponsiveHelper.h(16)),
               ],
             ),
-          ),
-          if (_exercises.isEmpty)
-            Padding(
-              padding: EdgeInsets.all(ResponsiveHelper.w(24)),
-              child: Text(
-                "No exercises left. Add one below; saving needs at least one set.",
-                style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: ResponsiveHelper.sp(14)),
-              ),
+          for (final (i, set) in exercise.logs.indexed)
+            SetLine(
+              number: i + 1,
+              text: formatSet(set, exercise.variant),
+              isRecord: recordIds.contains(set.id),
             ),
-          for (final exercise in _exercises)
-            Padding(
-              key: ValueKey(exercise.key),
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: LogSetCard(
-                exerciseName: exercise.name,
-                headerTitle: exercise.name,
-                variant: exercise.variant,
-                showCheckmark: false,
-                initialSets: exercise.sets,
-                onChanged: (sets) {
-                  exercise.sets = sets;
-                  _dirty = true;
-                },
-                note: exercise.note,
-                onNoteChanged: (note) {
-                  exercise.note = note;
-                  _dirty = true;
-                },
-                onRemove: () => setState(() {
-                  _exercises.remove(exercise);
-                  _dirty = true;
-                }),
-                onAddSet: () {},
-                onFinish: (_) {},
-              ),
-            ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24)),
-            child: OutlinedButton.icon(
-              onPressed: _saving ? null : _addExercise,
-              icon: Icon(Icons.add, color: colorScheme.primary),
-              label: Text(
-                "Add exercise",
-                style: TextStyle(
-                  color: colorScheme.primary,
-                  fontSize: ResponsiveHelper.sp(15),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                minimumSize: Size.fromHeight(ResponsiveHelper.h(48)),
-                side: BorderSide(color: colorScheme.outlineVariant),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ResponsiveHelper.w(14))),
-              ),
-            ),
-          ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTimeField({
-    required String label,
-    required String value,
-    required IconData icon,
-    required VoidCallback onTap,
-    required ColorScheme colorScheme,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(ResponsiveHelper.w(8)),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: ResponsiveHelper.h(4.0), horizontal: ResponsiveHelper.w(4.0)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(12),
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            SizedBox(height: ResponsiveHelper.h(4)),
-            Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(16),
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-                SizedBox(width: ResponsiveHelper.w(6)),
-                Icon(icon, size: ResponsiveHelper.w(16), color: colorScheme.primary),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

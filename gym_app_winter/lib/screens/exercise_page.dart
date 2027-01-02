@@ -387,19 +387,10 @@ class _LastTime extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             for (final (i, set) in session.sets.indexed)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 12),
-                      child: Text('${i + 1}', style: secondary),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(formatSet(set, session.variant), style: AppText.row)),
-                    if (session.recordIds.contains(set.id)) const RecordLabel(),
-                  ],
-                ),
+              SetLine(
+                number: i + 1,
+                text: formatSet(set, session.variant),
+                isRecord: session.recordIds.contains(set.id),
               ),
           ],
         ),

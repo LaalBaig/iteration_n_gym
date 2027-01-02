@@ -3,16 +3,13 @@ import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
-import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/utils/stats_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
-import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/discard_workout_dialog.dart';
-import 'package:gym_app_winter/widgets/wheel_sheets.dart';
-import 'package:intl/intl.dart';
+import 'package:gym_app_winter/widgets/workout_parts.dart';
 
 /// The last look before a workout is saved: what counts, when it was, and a
 /// description.
@@ -43,29 +40,6 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
   void dispose() {
     _description.dispose();
     super.dispose();
-  }
-
-  Future<void> _editStart() async {
-    FocusScope.of(context).unfocus();
-    final length = _end.difference(_start);
-    final start = await showStartDaySheet(context, _start, length);
-    if (start == null || !mounted) return;
-    setState(() {
-      _start = start;
-      _end = start.add(length);
-    });
-  }
-
-  Future<void> _editEnd() async {
-    FocusScope.of(context).unfocus();
-    final end = await showEndTimeSheet(context, _start, _end);
-    if (end != null && mounted) setState(() => _end = end);
-  }
-
-  Future<void> _editLength() async {
-    FocusScope.of(context).unfocus();
-    final length = await showLengthSheet(context, _end.difference(_start));
-    if (length != null && mounted) setState(() => _end = _start.add(length));
   }
 
   Future<void> _save() async {
@@ -99,12 +73,8 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
     if (mounted) context.go('/');
   }
 
-  String _clock(DateTime t) => TimeOfDay.fromDateTime(t).format(context);
-  String _dayAndClock(DateTime t) => '${DateFormat('EEE, MMM d').format(t)}, ${_clock(t)}';
-
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     return PopScope(
       canPop: !_saving,
       child: ActionPage(
@@ -150,47 +120,16 @@ class _SaveWorkoutScreenState extends State<SaveWorkoutScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        AppListCard(
-          children: [
-            _TimeRow(label: 'Start', value: _dayAndClock(_start), onTap: _editStart),
-            _TimeRow(
-              label: 'End',
-              value: DateUtils.isSameDay(_start, _end) ? _clock(_end) : _dayAndClock(_end),
-              onTap: _editEnd,
-            ),
-            _TimeRow(label: 'Duration', value: formatLength(_end.difference(_start)), onTap: _editLength),
-          ],
+        WorkoutTimeCard(
+          start: _start,
+          end: _end,
+          onChanged: (start, end) => setState(() {
+            _start = start;
+            _end = end;
+          }),
         ),
         const SizedBox(height: 16),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(header: true, child: Text('Description', style: AppText.section)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _description,
-                minLines: 4,
-                maxLines: null,
-                keyboardType: TextInputType.multiline,
-                textCapitalization: TextCapitalization.sentences,
-                cursorColor: p.purple,
-                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.text),
-                decoration: InputDecoration(
-                  hintText: 'How did your workout go?',
-                  hintStyle: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
-                  filled: true,
-                  fillColor: p.field,
-                  contentPadding: const EdgeInsets.all(12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppSize.fieldRadius),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        WorkoutDescriptionCard(controller: _description),
         const SizedBox(height: 16),
         Center(
           child: AppButton(
@@ -232,40 +171,4 @@ class _Explanation extends StatelessWidget {
         text,
         style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
       );
-}
-
-class _TimeRow extends StatelessWidget {
-  const _TimeRow({required this.label, required this.value, required this.onTap});
-
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return BouncingButton(
-      onTap: onTap,
-      semanticLabel: '$label $value, edit',
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 8),
-        child: Row(
-          children: [
-            Text(label, style: AppText.row.copyWith(fontWeight: FontWeight.w400)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: p.secondary),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 20, color: p.secondary),
-          ],
-        ),
-      ),
-    );
-  }
 }
