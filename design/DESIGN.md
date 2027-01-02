@@ -18,7 +18,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | Active workout | **Built.** Agreed. Its set rows are also in the exercise page, the routine editor and the past-workout editor | `N14` for the screen and its bottom bar; `N15` for the exercise list; `N13` for the target and start time sheets; `N6` options; `N7` no exercises yet (before: `W1` to `W5`, `N3` to `N5`, `N9` to `N12`) |
 | Save workout | **Built.** Agreed | `N13-Save` |
 | New record, and workout summary (FT-31) | **Built.** Agreed | `N16`, `N17` |
-| Stats tab (FT-29) | Agreed | `N8` (before: `X1` to `X6`) |
+| Stats tab (FT-29) | **Built.** Agreed | `N8` (before: `X1` to `X6`) |
 | Exercise page (FT-30) | Agreed | `E1` to `E7`; the "Log sets" sheet in its latest form is `N11-Log-Sets` |
 | History, and one past workout (view, edit, delete) | Agreed | `N18`, `N19` |
 | Routine (new, edit), and add exercises | Agreed | `N20`, `N21` |
@@ -85,6 +85,10 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Summary, "This week":** not shown for a workout that is entered for another week.
 - **"Better than last time":** a heavier top set; or more reps in total, when the top weight is not lower and the volume is higher; or a longer total time.
 - **Delete a routine:** no question first; "Undo" shows, as for exercises (decision 31).
+- **Stats, comparison:** a difference under 2 percent is "about the same". The 12 months are compared with the year before up to the same day. When the time before has no volume, the text says so.
+- **Stats, body colours:** three steps, by thirds of the most trained muscle. An exercise that names only a region (Legs, Arms, Back, Shoulders) colours all of that region.
+- **Stats, "Record":** not shown for all time, and not for an exercise's first workout.
+- **Stats, only timed sets in the period:** no bars, because there is no volume to show.
 
 ## Proposed, not confirmed
 

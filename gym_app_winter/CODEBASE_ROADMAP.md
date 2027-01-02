@@ -72,7 +72,7 @@ Top-level UI pages, one per route. Full list:
 - **`main_screen.dart`**: Root shell with bottom nav; hosts the tab layout.
 - **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.
 - **`exercises_tab_landing.dart`**: The Exercises tab — browseable exercise catalog.
-- **`stats_tab.dart`**: Stats tab — one period selector (week/month/year/all) drives every card except Personal Records (all time). Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
+- **`stats_tab.dart`**: Stats tab — one rolling period (7 days, 4 weeks, 12 months, all time) drives its three cards. Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
 - **`profile_tab.dart`**: Profile tab — user settings and preferences.
 - **`active_workout_screen.dart`**: The live workout session view: header with the running time, all exercise cards, and a bottom bar that follows the moment (exercises + rest, running rest, running timed set).
 - **`add_exercise_screen.dart`**: Search and add exercises to an active workout.
@@ -104,23 +104,21 @@ Reusable UI components. Organized by concern:
 - `discard_workout_dialog.dart`: Confirmation dialog for discarding an active workout.
 
 **Stats / Insights**
-- `insight_card.dart`: Shared card shell used by all stats insight widgets.
-- `personal_records_card.dart`: Displays personal records per exercise.
-- `top_exercises_card.dart`: Shows most-performed exercises by volume.
-- `muscle_group_focus_card.dart`: Breakdown of training focus by muscle group.
-- `muscle_volume_heatmap.dart`: Heatmap of **sets** per muscle per time column, 1 for the main muscle and 0.5 for the others (sets keep one unit across lifting and cardio).
-- `volume_trend_card.dart`: kg lifted per column of the selected period.
+- `stats_volume_card.dart`: Volume, comparison with the time before, a bar per part of the period, totals, and the sheet that explains the numbers.
+- `stats_muscles_card.dart`: **Sets** per muscle (1 for the main muscle, 0.5 for the others): body, balance, over time.
+- `stats_exercises_card.dart`: Exercises by volume, or by heaviest set.
+- `body_figure.dart` (shapes in `constants/body_shapes.dart`), `balance_chart.dart`: the body picture and the radar.
 - `progress_chart.dart`: Line/bar chart for tracking progress over time.
 
 **Lists / Tiles**
 - `exercise_tile.dart`: Row widget for displaying a single exercise in a list.
 - `history_tile.dart`: Row widget for displaying a past workout in history.
-- `workout_summary_card.dart`: Card summarizing a completed workout.
 
 **Layout / Shared**
 - `bottom_navigation_bar.dart`: Custom bottom nav bar widget.
 - `floating_button.dart`: Reusable floating action button.
 - `app_button.dart`, `app_card.dart`, `app_sheet.dart`: shared parts of the new design (buttons, cards, list cards, bottom sheets, Undo message).
+- `app_segments.dart` (switch between views), `start_workout_dock.dart` ("Start workout" above the tab bar; Workout tab and empty Stats tab).
 - `home_history_tile.dart`, `training_heatmap.dart`: Home top: 9 weeks of training, the weekly streak (`utils/streak_utils.dart`) and the records this month.
 - `bouncing_button.dart`: Button with a bounce animation.
 - `search_bar.dart`: Search input widget used in exercise browsing.
@@ -131,7 +129,7 @@ Reusable UI components. Organized by concern:
 Manages visual identity.
 - **`theme/`**: `app_palette.dart` (colours, `context.palette`), `app_text.dart` (text styles, distances), `app_theme.dart` (the Material theme made from them). DM Sans is in `assets/fonts/`.
 - **`palette/color_scheme.dart`**: Defines standard hex codes and color palettes.
-- **`constants/muscles.dart`**: `allMuscles`, the one list of muscles (picker, catalog test, heatmap order).
+- **`constants/muscles.dart`**: `muscleRegions` and `allMuscles`, the one list of muscles (picker, catalog test, row order in Stats).
 - **`constants/spacing.dart`**: Constants for padding and margins for consistent UI density.
 
 ### 10. `utils/`
@@ -169,5 +167,5 @@ Routines are stored in the `Routines` and `RoutineExercises` tables. Users can c
 - **Adding a new UI screen:** Create it in `/screens`, add its route to `app_router.dart`, navigate with `GoRouter.of(context).push('/your_route')`.
 - **Altering the database schema:** Update table definitions in `database.dart`, then run `dart run build_runner build` to regenerate `database.g.dart`.
 - **Adding a new workout metric or rule:** Modify `workout_manager.dart` — it is the centralized brain for all active workout logic.
-- **Adding a stats insight widget:** Put the maths in `stats_utils.dart` (tested), build the widget on `insight_card.dart`, and add it to `stats_tab._buildCards`. Never add kg and seconds together.
+- **Adding a stat:** Put the maths in `stats_utils.dart` (tested) and show it in one of the three Stats cards. Never add kg and seconds together.
 - **Styling new components:** Always use `Theme.of(context).colorScheme` and the `RestTimerTheme` extension from `main.dart` to support dark/light mode seamlessly.

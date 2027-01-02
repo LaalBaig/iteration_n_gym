@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/utils/stats_utils.dart';
-
-import 'package:gym_app_winter/database/database_service.dart';
+import 'package:intl/intl.dart';
 import 'package:gym_app_winter/database/database.dart';
-import 'package:gym_app_winter/widgets/muscle_volume_heatmap.dart';
-import 'package:gym_app_winter/widgets/volume_trend_card.dart';
-import 'package:gym_app_winter/widgets/workout_summary_card.dart';
-import 'package:gym_app_winter/widgets/top_exercises_card.dart';
-import 'package:gym_app_winter/widgets/muscle_group_focus_card.dart';
-import 'package:gym_app_winter/widgets/personal_records_card.dart';
+import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/pr_utils.dart';
+import 'package:gym_app_winter/utils/stats_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_segments.dart';
+import 'package:gym_app_winter/widgets/body_figure.dart';
+import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
+import 'package:gym_app_winter/widgets/start_workout_dock.dart';
+import 'package:gym_app_winter/widgets/stats_exercises_card.dart';
+import 'package:gym_app_winter/widgets/stats_muscles_card.dart';
+import 'package:gym_app_winter/widgets/stats_volume_card.dart';
 
+/// The third tab: volume, muscles and exercises for one rolling period.
 class StatsTab extends StatefulWidget {
   const StatsTab({super.key});
 
@@ -24,133 +30,130 @@ class _StatsTabState extends State<StatsTab> {
   StatsPeriod _period = StatsPeriod.week;
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return StreamBuilder<List<LogWithWorkoutAndExercise>>(
-      stream: _stream,
-      builder: (context, snapshot) {
-        final logs = snapshot.data ?? [];
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(ResponsiveHelper.w(24.0)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => StreamBuilder<List<LogWithWorkoutAndExercise>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          // Nothing until the sets are known, so the empty state doesn't flash by.
+          final logs = snapshot.data;
+          final isNew = logs != null && logs.isEmpty;
+          return Stack(
             children: [
-              Text(
-                'Stats',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: 32,
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.bold,
+              ListView(
+                padding: EdgeInsets.fromLTRB(
+                  AppSize.margin,
+                  8,
+                  AppSize.margin,
+                  // The tab bar, and above it the start button or the bar of a
+                  // running workout.
+                  MediaQuery.paddingOf(context).bottom + StartWorkoutDock.area + AppSize.section,
                 ),
+                children: [
+                  Semantics(header: true, child: Text('Stats', style: AppText.pageTitle)),
+                  const SizedBox(height: AppSize.margin),
+                  if (isNew)
+                    _buildNew(context)
+                  else if (logs != null) ...[
+                    AppSegments(
+                      semanticLabel: 'Period',
+                      options: {for (final p in StatsPeriod.values) p: p.label},
+                      selected: _period,
+                      onChanged: (p) => setState(() => _period = p),
+                    ),
+                    const SizedBox(height: AppSize.margin),
+                    ..._buildCards(context, logs),
+                  ],
+                ],
               ),
-              SizedBox(height: ResponsiveHelper.h(16)),
-              if (snapshot.connectionState == ConnectionState.waiting && logs.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 48),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (logs.isEmpty)
-                _buildNoData(colorScheme)
-              else ...[
-                _buildPeriodChips(colorScheme),
-                SizedBox(height: ResponsiveHelper.h(20)),
-                ..._buildCards(logs),
-              ],
-              SizedBox(height: ResponsiveHelper.h(120)),
+              if (isNew)
+                const StartWorkoutDock()
+              else
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: MediaQuery.paddingOf(context).bottom,
+                  child: const BottomFade(),
+                ),
             ],
-          ),
-        );
-      },
-    );
-  }
+          );
+        },
+      );
 
-  List<Widget> _buildCards(List<LogWithWorkoutAndExercise> allLogs) {
+  List<Widget> _buildCards(BuildContext context, List<LogWithWorkoutAndExercise> all) {
     final now = DateTime.now();
-    final logs = logsInPeriod(allLogs, _period, now);
-    final buckets = PeriodBuckets.forPeriod(_period, now, earliest: earliestLog(allLogs));
-    final heatmap = muscleHeatmap(logs, buckets);
-    final label = _period.label;
-    final gap = SizedBox(height: ResponsiveHelper.h(24));
+    final logs = logsInPeriod(all, _period, now);
+    if (logs.isEmpty) return [_buildQuiet(context, all, now)];
 
+    final earliest = earliestLog(all)!;
+    final buckets = PeriodBuckets.forPeriod(_period, now, earliest: earliest);
+    final summary = summarize(logs);
+    final before = _period.before(now);
     return [
-      WorkoutSummaryCard(summary: summarize(logs), periodLabel: label),
-      gap,
-      VolumeTrendCard(labels: buckets.labels, values: volumeTrend(logs, buckets), periodLabel: label),
-      gap,
-      TopExercisesCard(ranked: topExercisesByVolume(logs), periodLabel: label),
-      gap,
-      MuscleGroupFocusCard(muscles: setsByMuscle(logs), periodLabel: label),
-      gap,
-      MuscleVolumeHeatmap(rows: heatmap.rows, cells: heatmap.cells, columnLabels: buckets.labels, periodLabel: label),
-      gap,
-      // Records are all-time by nature; they ignore the period.
-      PersonalRecordsCard(records: personalRecords(allLogs)),
+      StatsVolumeCard(
+        key: ValueKey(_period), // a tapped bar belongs to one period
+        range: formatPeriodRange(_period, now, earliest: earliest),
+        summary: summary,
+        comparison: before == null
+            ? (text: 'Since ${DateFormat('MMMM y').format(earliest)}', more: false)
+            : compareVolume(summary.volumeKg, summarize(logsBetween(all, before.from, before.to)).volumeKg, _period),
+        buckets: buckets,
+        values: volumeTrend(logs, buckets),
+      ),
+      const SizedBox(height: AppSize.margin),
+      StatsMusclesCard(
+        period: _period,
+        muscles: setsByMuscle(logs),
+        regions: setsByRegion(logs),
+        buckets: buckets,
+        overTime: muscleHeatmap(logs, buckets),
+      ),
+      const SizedBox(height: AppSize.margin),
+      StatsExercisesCard(
+        byVolume: topExercisesByVolume(logs),
+        heaviest: heaviestSets(logs, recordIds: {for (final l in recordSets(all)) l.log.id}),
+        showRecords: _period != StatsPeriod.all,
+      ),
     ];
   }
 
-  Widget _buildPeriodChips(ColorScheme colorScheme) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
+  /// Nothing in this period, but there are older workouts.
+  Widget _buildQuiet(BuildContext context, List<LogWithWorkoutAndExercise> all, DateTime now) {
+    final last = all.map((l) => l.workout.startTime).reduce((a, b) => a.isAfter(b) ? a : b);
+    final next = StatsPeriod.values
+        .skip(_period.index + 1)
+        .firstWhere((p) => logsInPeriod(all, p, now).isNotEmpty, orElse: () => StatsPeriod.all);
+    // The year only where the same day could also be meant in this one.
+    final day = DateFormat(now.difference(last).inDays < 300 ? 'EEE, MMM d' : 'EEE, MMM d, y').format(last);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final period in StatsPeriod.values)
-            Padding(
-              padding: EdgeInsets.only(right: ResponsiveHelper.w(8)),
-              child: ChoiceChip(
-                label: Text(period.label),
-                selected: _period == period,
-                showCheckmark: false,
-                onSelected: (_) => setState(() => _period = period),
-                labelStyle: TextStyle(
-                  fontSize: ResponsiveHelper.sp(14),
-                  fontWeight: FontWeight.w600,
-                  color: _period == period ? colorScheme.onPrimary : colorScheme.onSurface,
-                ),
-                selectedColor: colorScheme.primary,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-              ),
-            ),
+          Text('No workouts in the last ${_period.label}', style: AppText.section),
+          const SizedBox(height: 4),
+          Text('Your last one was on $day.', style: AppText.secondary.copyWith(color: context.palette.secondary)),
+          const SizedBox(height: AppSize.margin),
+          AppButton(
+            label: 'Show ${next == StatsPeriod.all ? 'all time' : next.label}',
+            onTap: () => setState(() => _period = next),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildNoData(ColorScheme colorScheme) {
-    return Padding(
-      padding: EdgeInsets.only(top: ResponsiveHelper.h(64)),
-      child: Center(
+  Widget _buildNew(BuildContext context) => AppCard(
+        padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: AppSize.section),
         child: Column(
           children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.insights_rounded, color: colorScheme.onSurfaceVariant, size: ResponsiveHelper.w(40)),
-            ),
-            SizedBox(height: ResponsiveHelper.h(16)),
+            const BodyFigure(levels: {}, semanticLabel: 'Body, front and back. Nothing trained yet.'),
+            const SizedBox(height: 20),
+            Text('No stats yet', style: AppText.section),
+            const SizedBox(height: 8),
             Text(
-              'No stats yet',
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(18),
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            SizedBox(height: ResponsiveHelper.h(8)),
-            Text(
-              'Finish a workout and your numbers show up here',
+              'Finish a workout to see how much you lift, which muscles you train, and your heaviest sets.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: ResponsiveHelper.sp(14), color: colorScheme.onSurfaceVariant),
+              style: AppText.secondary.copyWith(color: context.palette.secondary),
             ),
           ],
         ),
-      ),
-    );
-  }
+      );
 }

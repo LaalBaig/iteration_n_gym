@@ -6,7 +6,7 @@ import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/screens/stats_tab.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
-import 'package:gym_app_winter/widgets/muscle_volume_heatmap.dart';
+import 'package:gym_app_winter/widgets/stats_muscles_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
 
@@ -65,10 +65,22 @@ void main() {
   }
 
   Future<void> selectPeriod(WidgetTester tester, String label) async {
-    final chip = find.widgetWithText(ChoiceChip, label);
-    await tester.ensureVisible(chip); // the chip row scrolls on narrow screens
-    await tester.tap(chip);
-    await tester.pump();
+    await tester.drag(find.byType(ListView), const Offset(0, 5000)); // the periods are at the top
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> reach(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(finder, 150, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapText(WidgetTester tester, String text) async {
+    await reach(tester, find.text(text));
+    await tester.tap(find.text(text));
+    await tester.pumpAndSettle();
   }
 
   Future<void> teardown(WidgetTester tester) async {
@@ -79,38 +91,58 @@ void main() {
   for (final (dark, textScale) in [(false, 1.0), (true, 1.0), (false, 1.3)]) {
     testWidgets('every period renders without overflow (${dark ? 'dark' : 'light'}, text ×$textScale)', (tester) async {
       await pumpStats(tester, theme: dark ? ThemeData.dark() : ThemeData.light(), textScale: textScale);
-      for (final period in ['This week', 'This month', 'This year', 'All time']) {
+      for (final period in ['7 days', '4 weeks', '12 months', 'All time']) {
         await selectPeriod(tester, period);
-        expect(tester.takeException(), isNull, reason: period);
-        expect(find.text('Summary'), findsOneWidget);
+        expect(find.textContaining('Volume ·'), findsOneWidget);
+        for (final view in ['Balance', 'Over time', 'Body', 'Heaviest', 'Most volume']) {
+          await tapText(tester, view);
+          expect(tester.takeException(), isNull, reason: '$period, $view');
+        }
       }
       await teardown(tester);
     });
   }
 
-  testWidgets('the heatmap shows muscles and follows the chosen period (FT-04, FT-23)', (tester) async {
+  testWidgets('the muscles card follows the chosen period (FT-04, FT-23)', (tester) async {
     await pumpStats(tester);
     await tester.runAsync(() async {
       await db.syncCatalogMuscles({'Bench Press': ['Chest', 'Triceps']});
       await Future.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    MuscleVolumeHeatmap heatmap() => tester.widget(find.byType(MuscleVolumeHeatmap, skipOffstage: false));
-    double total(String muscle) => heatmap().cells[heatmap().rows.indexOf(muscle)].fold(0, (a, b) => a + b);
+    await reach(tester, find.byType(StatsMusclesCard));
+    StatsMusclesCard card() => tester.widget(find.byType(StatsMusclesCard));
+    Map<String, double> sets() => Map.fromEntries(card().muscles);
 
-    expect(heatmap().rows, ['Chest', 'Triceps', 'Cardio']);
-    expect((total('Chest'), total('Triceps'), total('Cardio')), (1, 0.5, 1));
+    expect(card().overTime.rows, ['Chest', 'Triceps', 'Cardio']);
+    expect(sets(), {'Chest': 1, 'Triceps': 0.5, 'Cardio': 1});
     await selectPeriod(tester, 'All time');
-    expect((total('Chest'), total('Triceps'), total('Cardio')), (3, 1.5, 3));
-    expect(heatmap().columnLabels, hasLength(3)); // years
+    await reach(tester, find.byType(StatsMusclesCard));
+    expect(sets(), {'Chest': 3, 'Triceps': 1.5, 'Cardio': 3});
+    expect(card().buckets.labels, hasLength(3)); // years
+    await teardown(tester);
+  });
+
+  testWidgets('a period without workouts offers the next one that has some', (tester) async {
+    await pumpStats(tester);
+    await tester.runAsync(() async {
+      await (db.delete(db.exerciseLogs)..where((l) => l.workoutId.equals('w1'))).go();
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(find.text('No workouts in the last 7 days'), findsOneWidget);
+    await tapText(tester, 'Show 12 months'); // the workout of 40 days ago
+    expect(find.textContaining('Volume ·'), findsOneWidget);
     await teardown(tester);
   });
 
   testWidgets('a run is not ranked as lifting volume', (tester) async {
     await pumpStats(tester);
     await selectPeriod(tester, 'All time');
-    expect(find.text('1,500 kg'), findsWidgets); // 3 × 100 kg × 5 bench sets
+    expect(find.text('1,500'), findsOneWidget); // 3 × 100 kg × 5 bench sets
     expect(find.text('1h 30m'), findsOneWidget); // 3 × 30 min of running, in Timed
+    await reach(tester, find.text('1,500 kg'));
+    expect(find.text('Running'), findsNothing);
     await teardown(tester);
   });
 
@@ -136,10 +168,10 @@ void main() {
     }
 
     await setWeight(80);
-    expect(find.text('1,300 kg'), findsWidgets); // 500 bench + 80 × 10 push-ups this week
+    expect(find.text('1,300'), findsOneWidget); // 500 bench + 80 × 10 push-ups this week
 
     await setWeight(60);
-    expect(find.text('1,300 kg'), findsWidgets);
+    expect(find.text('1,300'), findsOneWidget);
     Bodyweight.kg.value = null;
     await teardown(tester);
   });
@@ -147,7 +179,8 @@ void main() {
   testWidgets('no workouts shows one empty state', (tester) async {
     await pumpStats(tester, withData: false);
     expect(find.text('No stats yet'), findsOneWidget);
-    expect(find.text('Summary'), findsNothing);
+    expect(find.text('7 days'), findsNothing);
+    expect(find.text('Start workout'), findsOneWidget);
     await teardown(tester);
   });
 }

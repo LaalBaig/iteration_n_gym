@@ -16,10 +16,10 @@ import 'package:gym_app_winter/utils/streak_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_card.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
-import 'package:gym_app_winter/widgets/bottom_navigation_bar.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/home_history_tile.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
+import 'package:gym_app_winter/widgets/start_workout_dock.dart';
 
 /// The first tab: past training in one tile, the routines, and "Start workout"
 /// fixed above the tab bar.
@@ -35,10 +35,6 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
       DatabaseService().db.watchAllLogsWithWorkoutAndExercise();
   final Stream<List<RoutineWithExercises>> _routinesStream = DatabaseService().db.watchAllRoutinesWithExercises();
 
-  /// From the top of the tab bar to the start button, and the button itself.
-  static const _startGap = 12.0;
-  static const _startArea = _startGap + AppSize.mainButton;
-
   /// Gone from the list at once, before the database answers.
   final _deleted = <String>{};
 
@@ -48,13 +44,6 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
         1 => '1 exercise · ${names.first}',
         final n => '$n exercises · ${names.join(', ')}',
       };
-
-  void _startEmptyWorkout() {
-    HapticFeedback.mediumImpact();
-    // Active but not minimized: its page is open or was left some other way.
-    if (!WorkoutManager().isActive) WorkoutManager().startWorkout();
-    context.push('/active_workout');
-  }
 
   void _startRoutine(RoutineWithExercises routine) {
     HapticFeedback.mediumImpact();
@@ -128,7 +117,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
         await db.restoreRoutine(routine);
         if (mounted) setState(() => _deleted.remove(id));
       },
-      bottom: _startArea + AppSize.margin,
+      bottom: StartWorkoutDock.area + AppSize.margin,
     );
   }
 
@@ -186,7 +175,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
               AppSize.margin,
               8,
               AppSize.margin,
-              barHeight + _startArea + AppSize.section,
+              barHeight + StartWorkoutDock.area + AppSize.section,
             ),
             children: [
               Semantics(header: true, child: Text('Workout', style: AppText.pageTitle)),
@@ -203,31 +192,7 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
             ],
           ),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: barHeight,
-          child: const BottomFade(height: _startArea + 12),
-        ),
-        Positioned(
-          left: AppSize.margin,
-          right: AppSize.margin,
-          bottom: barHeight + _startGap,
-          // The bar of a running workout takes this place (MinimizedWorkoutBar).
-          child: ListenableBuilder(
-            listenable: WorkoutManager(),
-            builder: (context, _) => WorkoutManager().isActive && WorkoutManager().isMinimized
-                ? const SizedBox.shrink()
-                : AppButton(
-                    label: 'Start workout',
-                    icon: Icons.play_arrow_rounded,
-                    kind: AppButtonKind.main,
-                    expand: true,
-                    height: AppSize.mainButton,
-                    onTap: _startEmptyWorkout,
-                  ),
-          ),
-        ),
+        const StartWorkoutDock(),
       ],
     );
   }

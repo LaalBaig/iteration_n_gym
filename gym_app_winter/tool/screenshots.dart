@@ -120,6 +120,31 @@ void main() {
     }
   }
 
+  // Stats, on a page tall enough for all of it.
+  for (final b in Brightness.values) {
+    Future<void> stats(WidgetTester t, String name, List<String> taps, {Size size = const Size(390, 1900), double textScale = 1, String? sql}) =>
+        shot(t, 'stats-$name-${b.name}', brightness: b, tab: 2, size: size, textScale: textScale,
+            prepare: (db) async => sql == null ? null : db.customStatement(sql), act: () async {
+          for (final text in taps) {
+            await t.tap(find.text(text));
+            await t.pump(const Duration(milliseconds: 400));
+            await t.pump(const Duration(milliseconds: 400));
+          }
+        });
+    testWidgets('statistics body ${b.name}', (t) => stats(t, 'body', []));
+    testWidgets('statistics balance ${b.name}', (t) => stats(t, 'balance', ['4 weeks', 'Balance', 'Heaviest']));
+    testWidgets('statistics time ${b.name}', (t) => stats(t, 'time', ['12 months', 'Over time', 'Heaviest']));
+    testWidgets('statistics small ${b.name}', (t) => stats(t, 'small', ['12 months'], size: const Size(320, 1900)));
+    testWidgets('statistics large ${b.name}', (t) => stats(t, 'large', ['4 weeks', 'Balance'], textScale: 1.3));
+    testWidgets('statistics all ${b.name}', (t) => stats(t, 'all', ['All time']));
+    testWidgets('statistics help ${b.name}', (t) => shot(t, 'stats-help-${b.name}', brightness: b, tab: 2,
+        act: () async => t.tap(find.byIcon(Icons.help_outline_rounded))));
+    const phone = Size(390, 844);
+    testWidgets('statistics quiet ${b.name}', (t) => stats(t, 'quiet', [], size: phone,
+        sql: "delete from exercise_logs where workout_id in (select id from workouts where start_time > unixepoch('now', '-9 days'))"));
+    testWidgets('statistics new ${b.name}', (t) => stats(t, 'new', [], size: phone, sql: 'delete from exercise_logs'));
+  }
+
   testWidgets('routine sheet', (t) => shot(t, 'sheet-dark', act: () => t.tap(find.byIcon(Icons.more_horiz_rounded).first)));
 
   void running() {

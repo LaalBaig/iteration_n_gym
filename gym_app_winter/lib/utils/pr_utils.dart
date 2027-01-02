@@ -88,14 +88,14 @@ Set<int> prLogIds(List<ExerciseLogWithWorkout> logs, LogSetCardVariant variant) 
   };
 }
 
-/// How many records were set from [from] on: each exercise counts once per
-/// workout, and never in the first workout that has it.
-int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) {
+/// The sets that were a record when done, without those of the first workout
+/// of an exercise: that one has nothing to beat.
+List<LogWithWorkoutAndExercise> recordSets(List<LogWithWorkoutAndExercise> logs) {
   final byExercise = <String, List<LogWithWorkoutAndExercise>>{};
   for (final l in logs) {
-    byExercise.putIfAbsent(l.log.exerciseId ?? l.log.exerciseName, () => []).add(l);
+    byExercise.putIfAbsent(_exerciseKey(l), () => []).add(l);
   }
-  var count = 0;
+  final result = <LogWithWorkoutAndExercise>[];
   for (final ofExercise in byExercise.values) {
     final exercise = ofExercise.first.exercise;
     final variant = exercise.id.isEmpty
@@ -109,7 +109,7 @@ int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) {
       [for (final l in ofExercise) ExerciseLogWithWorkout(log: l.log, workout: l.workout)],
       variant,
     );
-    // The first workout of each way of logging has nothing to beat.
+    // Each way of logging has its own first workout.
     final first = <LogSetCardVariant, Workout>{};
     for (final l in ofExercise) {
       final known = first[loggedVariant(l.log, variant)];
@@ -117,13 +117,17 @@ int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) {
         first[loggedVariant(l.log, variant)] = l.workout;
       }
     }
-    count += {
-      for (final l in ofExercise)
-        if (records.contains(l.log.id) &&
-            !l.workout.startTime.isBefore(from) &&
-            l.workout.id != first[loggedVariant(l.log, variant)]!.id)
-          l.workout.id,
-    }.length;
+    result.addAll(ofExercise.where((l) =>
+        records.contains(l.log.id) && l.workout.id != first[loggedVariant(l.log, variant)]!.id));
   }
-  return count;
+  return result;
 }
+
+String _exerciseKey(LogWithWorkoutAndExercise l) => l.log.exerciseId ?? l.log.exerciseName;
+
+/// How many records were set from [from] on: each exercise counts once per
+/// workout, and never in the first workout that has it.
+int recordsSince(List<LogWithWorkoutAndExercise> logs, DateTime from) => {
+      for (final l in recordSets(logs))
+        if (!l.workout.startTime.isBefore(from)) (_exerciseKey(l), l.workout.id),
+    }.length;
