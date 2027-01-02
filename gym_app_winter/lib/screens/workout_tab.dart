@@ -7,6 +7,7 @@ import 'package:gym_app_winter/constants/ready_made_routines.dart';
 import 'package:gym_app_winter/database/database.dart' hide Exercise;
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/datamodel/exercise.dart' as model;
+import 'package:gym_app_winter/state/weekly_goal.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
@@ -206,12 +207,16 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
           for (final l in logs) {
             setsByDay.update(dayOf(l.workout.startTime), (n) => n + 1, ifAbsent: () => 1);
           }
-          return HomeHistoryTile(
+          return ValueListenableBuilder(
+            valueListenable: WeeklyGoal.goals,
+            builder: (context, goals, _) => HomeHistoryTile(
+            goals: goals,
             setsByDay: setsByDay,
             workoutCount: {for (final l in logs) l.workout.id}.length,
             recordsThisMonth: recordsSince(logs, DateTime(now.year, now.month)),
             now: now,
             onTap: () => context.push('/workout_history'),
+            ),
           );
         },
       );

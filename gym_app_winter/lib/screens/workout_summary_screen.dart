@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:gym_app_winter/database/database.dart';
 import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
+import 'package:gym_app_winter/state/weekly_goal.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/history_utils.dart';
@@ -50,7 +51,7 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
         stream: _logs,
         builder: (context, snapshot) {
           final logs = snapshot.data;
-          final recap = logs == null ? null : WorkoutRecap.of(logs, widget.workoutId, DateTime.now());
+          final recap = logs == null ? null : WorkoutRecap.of(logs, widget.workoutId, DateTime.now(), goals: WeeklyGoal.goals.value);
           // Deleted through "View or edit".
           if (logs != null && recap == null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _done() : null);
           return ActionPage(

@@ -523,45 +523,26 @@ class _CustomExerciseScreenState extends State<CustomExerciseScreen> {
       padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 4),
       child: Column(
         children: [
-          _buildMuscleRow(context, 'Main muscle', _main ?? 'Choose', _chooseMain, color: _hasMain ? null : p.purple),
+          AppValueRow(
+            title: 'Main muscle',
+            value: _main ?? 'Choose',
+            invites: !_hasMain,
+            padding: 0,
+            onTap: _isLoading ? null : _chooseMain,
+          ),
           Container(height: 1, color: p.raised),
-          _buildMuscleRow(context, 'Also trains', _others.isEmpty ? 'None' : _others.join(', '), _chooseOthers),
+          AppValueRow(
+            title: 'Also trains',
+            value: _others.isEmpty ? 'None' : _others.join(', '),
+            padding: 0,
+            onTap: _isLoading ? null : _chooseOthers,
+          ),
           if (levels != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: BodyFigure(levels: levels, semanticLabel: 'Body, front and back. Trains ${_muscles.join(', ')}.'),
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildMuscleRow(BuildContext context, String title, String value, VoidCallback onTap, {Color? color}) {
-    final p = context.palette;
-    return BouncingButton(
-      onTap: _isLoading ? null : onTap,
-      semanticLabel: '$title: $value, change',
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            Text(title, style: AppText.row),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: color ?? p.secondary),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Transform.translate(
-              offset: const Offset(4, 0),
-              child: Icon(Icons.chevron_right_rounded, size: 24, color: p.secondary),
-            ),
-          ],
-        ),
       ),
     );
   }

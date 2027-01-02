@@ -56,7 +56,7 @@ class WorkoutRecap {
     List<LogWithWorkoutAndExercise> logs,
     String workoutId,
     DateTime now, {
-    int goal = defaultWeeklyGoal,
+    WeeklyGoals goals = const WeeklyGoals(),
   }) {
     final own = [for (final l in logs) if (l.workout.id == workoutId) l];
     if (own.isEmpty) return null;
@@ -83,6 +83,7 @@ class WorkoutRecap {
 
     final days = {for (final l in logs) dayOf(l.workout.startTime)};
     final otherDays = {for (final l in logs) if (l.workout.id != workoutId) dayOf(l.workout.startTime)};
+    final goal = goals.of(workout.startTime);
     final reachedNow = daysTrainedIn(days, workout.startTime) >= goal &&
         daysTrainedIn(otherDays, workout.startTime) < goal;
     final isThisWeek = weekStart(workout.startTime) == weekStart(now);
@@ -100,7 +101,7 @@ class WorkoutRecap {
       sets: own.length,
       volumeKg: own.fold(0, (sum, l) => sum + liftVolumeKg(l)),
       exercises: exercises,
-      week: isThisWeek ? _week(days, workout.startTime, now, goal) : null,
+      week: isThisWeek ? _week(days, workout.startTime, now, goals) : null,
     );
   }
 
@@ -175,13 +176,14 @@ class WorkoutRecap {
     return reps > 0 ? '$reps more ${reps == 1 ? 'rep' : 'reps'} in total' : null;
   }
 
-  static SummaryWeek _week(Set<DateTime> days, DateTime start, DateTime now, int goal) {
+  static SummaryWeek _week(Set<DateTime> days, DateTime start, DateTime now, WeeklyGoals goals) {
+    final goal = goals.of(now);
     final monday = weekStart(now);
     final trained = [
       for (var i = 0; i < 7; i++) days.contains(DateTime(monday.year, monday.month, monday.day + i)),
     ];
     final count = trained.where((t) => t).length;
-    final streak = weekStreak(days, now, goal: goal);
+    final streak = weekStreak(days, now, goals: goals);
     final missing = goal - count;
     final today = now.weekday - 1;
     final left = [for (var i = today; i < 7; i++) if (!trained[i]) i].length;

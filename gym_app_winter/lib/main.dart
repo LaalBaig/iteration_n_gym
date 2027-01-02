@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,8 +12,10 @@ import 'package:gym_app_winter/utils/responsive_helper.dart';
 import 'package:gym_app_winter/theme/app_theme.dart';
 import 'package:gym_app_winter/services/notification_service.dart';
 import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/state/appearance.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/state/display_name.dart';
+import 'package:gym_app_winter/state/weekly_goal.dart';
 
 final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
@@ -22,11 +25,12 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   Bodyweight.loadFrom(prefs);
   DisplayName.loadFrom(prefs);
-  final isDark = prefs.getBool('isDarkTheme');
-  final initialTheme = isDark == null
-      ? ThemeMode.system
-      : (isDark ? ThemeMode.dark : ThemeMode.light);
-  runApp(MyApp(initialThemeMode: initialTheme));
+  WeeklyGoal.loadFrom(prefs);
+  Appearance.loadFrom(prefs);
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const ['DM Sans'], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
+  runApp(const MyApp());
 
   // Notification setup can involve a system permission dialog; doing this
   // after runApp() avoids blocking the first frame on it.
@@ -94,47 +98,29 @@ Future<void> _repairExerciseData() async {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, this.initialThemeMode = ThemeMode.system});
-
-  final ThemeMode initialThemeMode;
-
-  static _MyAppState of(BuildContext context) =>
-      context.findAncestorStateOfType<_MyAppState>()!;
+  const MyApp({super.key});
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
 class _MyAppState extends State<MyApp> {
-  late ThemeMode _themeMode;
-
-  @override
-  void initState() {
-    super.initState();
-    _themeMode = widget.initialThemeMode;
-  }
-
-  void toggleTheme(bool isDark) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('isDarkTheme', isDark);
-    setState(() {
-      _themeMode = isDark ? ThemeMode.dark : ThemeMode.light;
-    });
-  }
-
-  final _appRouter = AppRouter();
+  /// One for the life of the app: a new router would go back to the start.
+  final _router = AppRouter().getRouter();
 
   @override
   Widget build(BuildContext context) {
     ResponsiveHelper.init(context);
-    return MaterialApp.router(
+    return ValueListenableBuilder(
+      valueListenable: Appearance.mode,
+      builder: (context, themeMode, _) => MaterialApp.router(
       scaffoldMessengerKey: scaffoldMessengerKey,
       title: "Fitness App",
       debugShowCheckedModeBanner: false,
-      themeMode: _themeMode,
+      themeMode: themeMode,
       theme: AppTheme.of(Brightness.light),
       darkTheme: AppTheme.of(Brightness.dark),
-      routerConfig: _appRouter.getRouter(),
+      routerConfig: _router,
       builder: (context, child) {
         final mediaQueryData = MediaQuery.of(context);
         final clampedTextScaler = TextScaler.linear(
@@ -153,6 +139,6 @@ class _MyAppState extends State<MyApp> {
           ),
         );
       },
-    );
+    ));
   }
 }

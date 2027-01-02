@@ -70,11 +70,12 @@ void main() {
 
     testWidgets('Profile saves $typed', (tester) async {
       await pumpScreen(tester, const Scaffold(body: ProfileTab()));
-      await tester.tap(find.text('Bodyweight'));
-      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Body weight'));
+      await tester.pumpAndSettle();
       await type(tester, typed);
       expect(find.text(typed), findsOneWidget);
       await tapAndSave(tester, 'Save');
+      await tester.pumpAndSettle();
       expect(Bodyweight.kg.value, 78.5);
       expect(find.text('78.5 kg'), findsOneWidget);
       await teardown(tester);

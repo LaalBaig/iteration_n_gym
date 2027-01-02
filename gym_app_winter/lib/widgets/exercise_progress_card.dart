@@ -11,7 +11,6 @@ import 'package:gym_app_winter/widgets/app_segments.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart' show LogSetCardVariant;
-import 'package:intl/intl.dart';
 
 /// "Progress" on the exercise page: one measure over time, in one sentence and
 /// a line with real dates. After one session there is nothing to draw yet.
@@ -254,7 +253,7 @@ class _Chart extends StatelessWidget {
         ExcludeSemantics(
           child: Row(
             children: [
-              Text(DateFormat(now.difference(from).inDays < 300 ? 'MMM d' : 'MMM d, y').format(from), style: label),
+              Text(formatShortDay(from, now), style: label),
               const Spacer(),
               Text('Today', style: label),
               // Under the line, not under the numbers at its right.

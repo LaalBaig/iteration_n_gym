@@ -61,16 +61,17 @@ enum LastUse {
   }
 }
 
-/// [listed] by [LastUse], the last used first; those not done yet by name.
-/// Empty groups are left out.
+/// The last used first; those not done yet at the end, by name.
+List<ListedExercise> sortByLastUse(Iterable<ListedExercise> listed) => listed.toList()
+  ..sort((a, b) {
+    final byDate = (b.last ?? DateTime(0)).compareTo(a.last ?? DateTime(0));
+    return byDate != 0 ? byDate : a.exercise.name.toLowerCase().compareTo(b.exercise.name.toLowerCase());
+  });
+
+/// [sortByLastUse], in groups. Empty groups are left out.
 Map<LastUse, List<ListedExercise>> groupByLastUse(Iterable<ListedExercise> listed, DateTime now) {
-  final sorted = listed.toList()
-    ..sort((a, b) {
-      final byDate = (b.last ?? DateTime(0)).compareTo(a.last ?? DateTime(0));
-      return byDate != 0 ? byDate : a.exercise.name.toLowerCase().compareTo(b.exercise.name.toLowerCase());
-    });
   final groups = <LastUse, List<ListedExercise>>{};
-  for (final e in sorted) {
+  for (final e in sortByLastUse(listed)) {
     (groups[LastUse.of(e.last, now)] ??= []).add(e);
   }
   return groups;

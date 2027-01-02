@@ -23,12 +23,15 @@ import 'package:gym_app_winter/screens/create_routine_screen.dart';
 import 'package:gym_app_winter/screens/custom_exercise_screen.dart';
 import 'package:gym_app_winter/screens/exercise_page.dart';
 import 'package:gym_app_winter/screens/main_screen.dart';
+import 'package:gym_app_winter/screens/recently_deleted_screen.dart';
 import 'package:gym_app_winter/screens/save_workout_screen.dart';
 import 'package:gym_app_winter/screens/see_all_history_screen.dart';
 import 'package:gym_app_winter/screens/workout_detail_screen.dart';
 import 'package:gym_app_winter/screens/workout_history_screen.dart';
 import 'package:gym_app_winter/screens/workout_summary_screen.dart';
 import 'package:gym_app_winter/state/rest_timer_notifier.dart';
+import 'package:gym_app_winter/state/bodyweight.dart';
+import 'package:gym_app_winter/state/display_name.dart';
 import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_theme.dart';
 import 'package:gym_app_winter/utils/responsive_helper.dart';
@@ -190,6 +193,51 @@ void main() {
     testWidgets('exercise large ${b.name}', (t) => page(t, 'large', 'Bench Press', textScale: 1.3));
     testWidgets('exercise running ${b.name}', (t) => page(t, 'running', 'Bench Press', size: phone, minimized: true));
     testWidgets('exercise sessions ${b.name}', (t) => page(t, 'sessions', '', home: const SeeAllHistoryScreen(exerciseName: 'Squat'), size: phone));
+  }
+
+  // Recently deleted, and the Profile tab.
+  for (final b in Brightness.values) {
+    Future<void> me(WidgetTester t, String name, {List<Finder> taps = const [], bool isNew = false, bool bar = false, Size size = const Size(390, 844), double textScale = 1, Widget home = const MainScreen(), String? sql}) async {
+      if (bar) running();
+      DisplayName.value.value = isNew ? '' : 'Alex';
+      Bodyweight.kg.value = isNew ? null : 78;
+      await shot(t, 'me-$name-${b.name}', brightness: b, tab: 3, home: home, size: size, textScale: textScale,
+          prepare: (db) async {
+            if (isNew) await db.clearAllHistory();
+            if (sql != null) await db.customStatement(sql);
+          }, act: () async {
+        for (final tap in taps) {
+          await t.tap(tap.first);
+          await t.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+          await t.pump(const Duration(milliseconds: 500));
+          await t.pump(const Duration(milliseconds: 500));
+        }
+      });
+      if (bar) await t.runAsync(WorkoutManager().discardWorkout);
+    }
+
+    const small = Size(320, 568);
+    testWidgets('me profile ${b.name}', (t) => me(t, 'profile'));
+    testWidgets('me new ${b.name}', (t) => me(t, 'new', isNew: true));
+    testWidgets('me bar ${b.name}', (t) => me(t, 'bar', bar: true));
+    testWidgets('me small ${b.name}', (t) => me(t, 'small', size: small));
+    testWidgets('me large ${b.name}', (t) => me(t, 'large', textScale: 1.15));
+    testWidgets('me goal ${b.name}', (t) => me(t, 'goal', taps: [find.text('Weekly goal')]));
+    testWidgets('me smallgoal ${b.name}', (t) => me(t, 'smallgoal', size: small, taps: [find.text('Weekly goal')]));
+    testWidgets('me weight ${b.name}', (t) => me(t, 'weight', taps: [find.text('Body weight')]));
+    testWidgets('me first ${b.name}', (t) => me(t, 'first', isNew: true, taps: [find.text('Body weight')]));
+    testWidgets('me name ${b.name}', (t) => me(t, 'name', taps: [find.text('Alex')]));
+    testWidgets('me clear ${b.name}', (t) => me(t, 'clear', taps: [find.text('Clear all history')]));
+    testWidgets('me credits ${b.name}', (t) => me(t, 'credits', taps: [find.text('Credits and licences')]));
+    testWidgets('me licences ${b.name}', (t) => me(t, 'licences', taps: [find.text('Credits and licences'), find.text('Software licences')]));
+    const gone = "update exercises set is_deleted = 1 where name in ('Deadlift', 'Plank', 'My Cable Press')";
+    const deleted = RecentlyDeletedScreen();
+    testWidgets('me deleted ${b.name}', (t) => me(t, 'deleted', home: deleted, sql: gone));
+    testWidgets('me back ${b.name}', (t) => me(t, 'back', home: deleted, sql: gone, taps: [find.text('Bring back')]));
+    testWidgets('me barback ${b.name}', (t) => me(t, 'barback', home: deleted, bar: true, sql: gone, taps: [find.text('Bring back')]));
+    testWidgets('me forgood ${b.name}', (t) => me(t, 'forgood', home: deleted, sql: gone, taps: [find.byIcon(Icons.delete_outline_rounded)]));
+    testWidgets('me empty ${b.name}', (t) => me(t, 'empty', home: deleted, sql: 'update exercises set is_deleted = 0'));
+    testWidgets('me smalldeleted ${b.name}', (t) => me(t, 'smalldeleted', home: deleted, size: small, sql: gone));
   }
 
   // Exercises tab, and the user's own exercise.

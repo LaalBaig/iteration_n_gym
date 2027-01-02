@@ -18,7 +18,6 @@ import 'package:gym_app_winter/widgets/exercise_list_parts.dart';
 import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
 import 'package:gym_app_winter/widgets/log_set_card.dart';
 import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
-import 'package:intl/intl.dart';
 
 /// One exercise of the routine, with its planned sets.
 class _Planned {
@@ -359,7 +358,7 @@ class _CreateRoutineScreenState extends State<CreateRoutineScreen> {
         subtitle: from == null
             ? null
             : 'Filled from your last time, '
-                '${DateFormat(DateTime.now().difference(from).inDays < 300 ? 'MMM d' : 'MMM d, y').format(from)}',
+                '${formatShortDay(from, DateTime.now())}',
         variant: planned.variant,
         showCheckmark: false,
         isHighlighted: planned == _toType,

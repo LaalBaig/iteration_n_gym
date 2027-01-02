@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:figma_squircle/figma_squircle.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-import 'package:gym_app_winter/utils/weight_utils.dart';
-import 'package:gym_app_winter/palette/color_scheme.dart';
-import 'package:gym_app_winter/main.dart' as import_main;
-import 'package:gym_app_winter/database/database_service.dart';
-import 'package:gym_app_winter/database/database.dart';
-import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gym_app_winter/constants/app_info.dart';
+import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/state/appearance.dart';
 import 'package:gym_app_winter/state/bodyweight.dart';
 import 'package:gym_app_winter/state/display_name.dart';
+import 'package:gym_app_winter/state/weekly_goal.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/streak_utils.dart';
+import 'package:gym_app_winter/utils/weight_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_segments.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
+import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
+import 'package:gym_app_winter/widgets/profile_sheets.dart';
+import 'package:intl/intl.dart';
 
+/// The user's name and totals, the settings, and their data.
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
 
@@ -19,740 +29,236 @@ class ProfileTab extends StatefulWidget {
   State<ProfileTab> createState() => _ProfileTabState();
 }
 
+typedef _Totals = ({int workouts, int sets, int workoutsThisWeek, int daysThisWeek, DateTime? since});
+
 class _ProfileTabState extends State<ProfileTab> {
-  String _displayName = 'Athlete';
-  double? _bodyweightKg;
-  static const _nameKey = 'userName';
-  static const _weightKey = 'userBodyweightKg';
+  final _logs = DatabaseService().db.watchAllLogsWithWorkoutAndExercise();
 
-  @override
-  void initState() {
-    super.initState();
-    _loadPrefs();
-  }
-
-  Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedName = prefs.getString(_nameKey);
-    final savedWeight = prefs.getDouble(_weightKey);
-    if (mounted) {
-      setState(() {
-        if (savedName != null && savedName.isNotEmpty) _displayName = savedName;
-        _bodyweightKg = savedWeight;
-      });
-    }
-  }
-
-  Future<void> _editName() async {
-    final controller = TextEditingController(text: _displayName);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: SmoothRectangleBorder(
-          borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-        ),
-        title: Text(
-          'Edit Name',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 30,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(
-            hintText: 'Your name',
-            counterText: '',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: Text(
-              'Save',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
+  static _Totals _count(List<LogWithWorkoutAndExercise> logs, DateTime now) {
+    final starts = {for (final l in logs) l.workout.id: l.workout.startTime};
+    final monday = weekStart(now);
+    return (
+      workouts: starts.length,
+      sets: logs.length,
+      workoutsThisWeek: starts.values.where((t) => weekStart(t) == monday).length,
+      daysThisWeek: daysTrainedIn(starts.values, now),
+      since: starts.values.fold<DateTime?>(null, (first, t) => first == null || t.isBefore(first) ? t : first),
     );
-
-    if (result != null && result.isNotEmpty) {
-      await DisplayName.set(result);
-      if (mounted) setState(() => _displayName = result);
-    }
   }
 
-  Future<void> _editBodyweight() async {
-    final controller = TextEditingController(
-      text: _bodyweightKg != null ? _bodyweightKg!.toStringAsFixed(1) : '',
+  Future<void> _clear(_Totals totals) async {
+    String count(int n, String one) => '${NumberFormat('#,##0').format(n)} $one${n == 1 ? '' : 's'}';
+    final choice = await showAppSheet<String>(
+      context,
+      title: 'Clear all history?',
+      text: 'This deletes ${count(totals.workouts, 'workout')} and ${count(totals.sets, 'set')}, and with them your '
+          'records and your streak. You cannot undo this. Your routines and exercises stay.',
+      children: (sheetContext) => [
+        for (final (label, value, kind) in [
+          ('Keep my history', 'keep', AppButtonKind.main),
+          ('Export first', 'export', AppButtonKind.raised),
+          ('Delete ${count(totals.workouts, 'workout')}', 'delete', AppButtonKind.raised),
+        ])
+          AppButton(
+            label: label,
+            kind: kind,
+            danger: value == 'delete',
+            expand: true,
+            height: AppSize.mainButton,
+            onTap: () => Navigator.pop(sheetContext, value),
+          ),
+      ],
     );
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: SmoothRectangleBorder(
-          borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-        ),
-        title: Text(
-          'Edit Bodyweight',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [
-            bodyweightInputFormatter,
-          ],
-          decoration: InputDecoration(
-            hintText: '70.0',
-            suffixText: 'kg',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: Text(
-              'Save',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
+    if (!mounted) return;
+    if (choice == 'export') context.push('/export_history');
+    if (choice != 'delete') return;
+    await DatabaseService().db.clearAllHistory();
+    if (!mounted) return;
+    showAppMessage(
+      context,
+      'All history cleared',
+      bottom: AppSize.margin + (MinimizedWorkoutBar.isShown ? MinimizedWorkoutBar.height + 8 : 0),
     );
-
-    if (result != null) {
-      if (result.isEmpty) {
-        await Bodyweight.set(null);
-        if (mounted) setState(() => _bodyweightKg = null);
-      } else {
-        final parsed = parseBodyweight(result);
-        if (parsed != null) {
-          await Bodyweight.set(parsed);
-          if (mounted) setState(() => _bodyweightKg = parsed);
-        }
-      }
-    }
-  }
-
-  String _memberSince(List<LogWithWorkoutAndExercise> logs) {
-    if (logs.isEmpty) return 'No workouts yet';
-    final earliest = logs.map((l) => l.workout.startTime).reduce((a, b) => a.isBefore(b) ? a : b);
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    return 'Member since ${months[earliest.month - 1]} ${earliest.year}';
-  }
-
-  int _thisWeekWorkouts(List<LogWithWorkoutAndExercise> logs) {
-    final now = DateTime.now();
-    final monday = now.subtract(Duration(days: now.weekday - 1));
-    final weekStart = DateTime(monday.year, monday.month, monday.day);
-    return logs
-        .map((l) => l.workout.id)
-        .toSet()
-        .where((id) {
-          final workout = logs.firstWhere((l) => l.workout.id == id).workout;
-          return workout.startTime.isAfter(weekStart.subtract(const Duration(seconds: 1)));
-        })
-        .length;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final initial = _displayName.isNotEmpty ? _displayName[0].toUpperCase() : 'A';
-
-    return StreamBuilder<List<LogWithWorkoutAndExercise>>(
-      stream: DatabaseService().db.watchAllLogsWithWorkoutAndExercise(),
-      builder: (context, snapshot) {
-        final logs = snapshot.data ?? [];
-        final totalWorkouts = logs.map((l) => l.workout.id).toSet().length;
-        final totalSets = logs.length;
-        final thisWeek = _thisWeekWorkouts(logs);
-        final memberSince = _memberSince(logs);
-
-        return SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.symmetric(
-            horizontal: ResponsiveHelper.w(24.0),
-            vertical: ResponsiveHelper.h(32.0),
+  Widget build(BuildContext context) => StreamBuilder<List<LogWithWorkoutAndExercise>>(
+        stream: _logs,
+        builder: (context, snapshot) => ListenableBuilder(
+          listenable: Listenable.merge(
+            [DisplayName.value, Bodyweight.kg, WeeklyGoal.goals, Appearance.mode, WorkoutManager()],
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── Header card ──────────────────────────────────────────────
-              Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(ResponsiveHelper.w(24)),
-                decoration: ShapeDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      colorScheme.primary,
-                      Color.alphaBlend(
-                        (Theme.of(context).brightness == Brightness.dark
-                                ? Colors.black
-                                : Colors.white)
-                            .withValues(alpha: 0.28),
-                        colorScheme.primary,
-                      ),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  shape: SmoothRectangleBorder(
-                    borderRadius: SmoothBorderRadius(cornerRadius: 24, cornerSmoothing: 1.0),
-                  ),
-                  shadows: [
-                    BoxShadow(
-                      color: colorScheme.primary.withValues(alpha: 0.25),
-                      blurRadius: 24,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    // Avatar
-                    GestureDetector(
-                      onTap: _editName,
-                      child: Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Center(
-                          child: Text(
-                            initial,
-                            style: TextStyle(
-                              fontSize: ResponsiveHelper.sp(28),
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: ResponsiveHelper.w(16)),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _displayName,
-                                  style: TextStyle(
-                                    fontSize: ResponsiveHelper.sp(22),
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              GestureDetector(
-                                onTap: _editName,
-                                child: Icon(
-                                  Icons.edit_outlined,
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                  size: 18,
-                                ),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: ResponsiveHelper.h(4)),
-                          Text(
-                            memberSince,
-                            style: TextStyle(
-                              fontSize: ResponsiveHelper.sp(13),
-                              color: Colors.white.withValues(alpha: 0.75),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              SizedBox(height: ResponsiveHelper.h(20)),
-
-              // ── Stats row ────────────────────────────────────────────────
-              Row(
-                children: [
-                  _StatChip(label: 'Workouts', value: '$totalWorkouts'),
-                  SizedBox(width: ResponsiveHelper.w(12)),
-                  _StatChip(label: 'Total Sets', value: '$totalSets'),
-                  SizedBox(width: ResponsiveHelper.w(12)),
-                  _StatChip(label: 'This Week', value: '$thisWeek'),
-                ],
-              ),
-
-              SizedBox(height: ResponsiveHelper.h(32)),
-
-              // ── General settings ─────────────────────────────────────────
-              _SectionLabel('GENERAL'),
-              SizedBox(height: ResponsiveHelper.h(8)),
-
-              _SettingsCard(
-                children: [
-                  _SettingsRow(
-                    icon: Icons.dark_mode_outlined,
-                    label: 'Dark Mode',
-                    trailing: Switch(
-                      value: Theme.of(context).brightness == Brightness.dark,
-                      onChanged: (val) => import_main.MyApp.of(context).toggleTheme(val),
-                      activeThumbColor: colorScheme.primary,
-                    ),
-                  ),
-                ],
-              ),
-
-              SizedBox(height: ResponsiveHelper.h(16)),
-
-              _SectionLabel('BODY'),
-              SizedBox(height: ResponsiveHelper.h(8)),
-
-              BouncingButton(
-                onTap: _editBodyweight,
-                child: _SettingsCard(
-                  children: [
-                    _SettingsRow(
-                      icon: Icons.monitor_weight_outlined,
-                      label: 'Bodyweight',
-                      subtitle: _bodyweightKg != null
-                          ? '${_bodyweightKg!.toStringAsFixed(1)} kg'
-                          : 'Not set',
-                      trailing: Icon(Icons.chevron_right, color: context.colors.emptyText),
-                    ),
-                  ],
-                ),
-              ),
-
-              SizedBox(height: ResponsiveHelper.h(32)),
-
-              // ── Data ─────────────────────────────────────────────────────
-              _SectionLabel('DATA'),
-              SizedBox(height: ResponsiveHelper.h(8)),
-
-              BouncingButton(
-                onTap: () => context.push('/export_history'),
-                child: _SettingsCard(
-                  children: [
-                    _SettingsRow(
-                      icon: Icons.ios_share_outlined,
-                      label: 'Export Workout History',
-                      subtitle: 'Save as CSV or JSON',
-                      trailing: Icon(Icons.chevron_right, color: context.colors.emptyText),
-                    ),
-                  ],
-                ),
-              ),
-
-              SizedBox(height: ResponsiveHelper.h(32)),
-
-              // ── Danger zone ──────────────────────────────────────────────
-              _DangerZoneSection(
-                onClearHistory: () => _confirmAndClearHistory(context),
-              ),
-
-              SizedBox(height: ResponsiveHelper.h(40)),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _confirmAndClearHistory(BuildContext context) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: SmoothRectangleBorder(
-          borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-        ),
-        title: Text(
-          'Clear All History',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: const Text(
-          'This will permanently delete all workout sessions and exercise logs. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Clear All',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true) {
-      await DatabaseService().db.clearAllHistory();
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('All history has been cleared.'),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(ResponsiveHelper.w(12)),
-          ),
-          duration: const Duration(seconds: 2),
+          builder: (context, _) {
+            final now = DateTime.now();
+            final logs = snapshot.data;
+            return _buildPage(context, logs == null ? null : _count(logs, now), now);
+          },
         ),
       );
-    }
-  }
-}
 
-// ── Helper widgets ────────────────────────────────────────────────────────────
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: ResponsiveHelper.sp(12),
-        fontWeight: FontWeight.bold,
-        letterSpacing: 1.2,
-        color: context.colors.emptyText,
+  Widget _buildPage(BuildContext context, _Totals? totals, DateTime now) {
+    final hasHistory = totals != null && totals.workouts > 0;
+    final bodyweight = Bodyweight.kg.value;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        AppSize.margin,
+        8,
+        AppSize.margin,
+        MediaQuery.paddingOf(context).bottom +
+            AppSize.section +
+            (MinimizedWorkoutBar.isShown ? MinimizedWorkoutBar.height + 8 : 0),
       ),
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  const _StatChip({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          vertical: ResponsiveHelper.h(16),
-          horizontal: ResponsiveHelper.w(12),
-        ),
-        decoration: ShapeDecoration(
-          color: context.colors.surfaceWhite,
-          shape: SmoothRectangleBorder(
-            borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-          ),
-          shadows: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(22),
-                fontWeight: FontWeight.bold,
-                color: colorScheme.primary,
-              ),
-            ),
-            SizedBox(height: ResponsiveHelper.h(4)),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: ResponsiveHelper.sp(11),
-                color: context.colors.emptyText,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.children});
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: ShapeDecoration(
-        color: context.colors.surfaceWhite,
-        shape: SmoothRectangleBorder(
-          borderRadius: SmoothBorderRadius(cornerRadius: 16, cornerSmoothing: 1.0),
-        ),
-        shadows: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: children
-            .expand((child) => [
-                  child,
-                  if (child != children.last)
-                    Divider(
-                      height: 1,
-                      indent: ResponsiveHelper.w(56),
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                ])
-            .toList(),
-      ),
-    );
-  }
-}
-
-class _DangerZoneSection extends StatefulWidget {
-  const _DangerZoneSection({required this.onClearHistory});
-  final VoidCallback onClearHistory;
-
-  @override
-  State<_DangerZoneSection> createState() => _DangerZoneSectionState();
-}
-
-class _DangerZoneSectionState extends State<_DangerZoneSection>
-    with SingleTickerProviderStateMixin {
-  bool _expanded = false;
-  late final AnimationController _controller;
-  late final Animation<double> _fadeAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 250),
-    );
-    _fadeAnim = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _toggle() {
-    setState(() => _expanded = !_expanded);
-    if (_expanded) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GestureDetector(
-          onTap: _toggle,
-          behavior: HitTestBehavior.opaque,
-          child: Row(
+        Container(
+          constraints: const BoxConstraints(minHeight: AppSize.touch),
+          alignment: Alignment.centerLeft,
+          child: Semantics(header: true, child: Text('Profile', style: AppText.pageTitle)),
+        ),
+        const SizedBox(height: AppSize.margin),
+        _buildYou(context, totals),
+        const SizedBox(height: AppSize.margin),
+        AppListCard(
+          children: [
+            AppValueRow(
+              title: 'Weekly goal',
+              value: formatDays(WeeklyGoal.goals.value.of(now)),
+              onTap: () => showWeeklyGoalSheet(context, daysThisWeek: totals?.daysThisWeek ?? 0),
+            ),
+            AppValueRow(
+              title: 'Body weight',
+              value: bodyweight == null ? 'Add' : '${formatWeight(bodyweight)} kg',
+              invites: bodyweight == null,
+              onTap: () => showBodyweightSheet(context, hasWorkouts: hasHistory),
+            ),
+            _buildAppearance(context),
+          ],
+        ),
+        if (hasHistory) ...[
+          const SizedBox(height: AppSize.margin),
+          AppListCard(
             children: [
-              Text(
-                'DANGER ZONE',
-                style: TextStyle(
-                  fontSize: ResponsiveHelper.sp(12),
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                  color: _expanded
-                      ? colorScheme.error
-                      : context.colors.emptyText,
-                ),
-              ),
-              SizedBox(width: ResponsiveHelper.w(6)),
-              AnimatedRotation(
-                turns: _expanded ? 0.5 : 0.0,
-                duration: const Duration(milliseconds: 250),
-                child: Icon(
-                  Icons.keyboard_arrow_down,
-                  size: 16,
-                  color: _expanded
-                      ? colorScheme.error
-                      : context.colors.emptyText,
-                ),
-              ),
+              AppValueRow(title: 'Export workout history', onTap: () => context.push('/export_history')),
+              AppValueRow(title: 'Clear all history', danger: true, onTap: () => _clear(totals)),
             ],
           ),
+        ],
+        const SizedBox(height: AppSize.margin),
+        AppListCard(
+          children: [
+            AppValueRow(title: 'Credits and licences', onTap: () => showCreditsSheet(context)),
+            if (privacyPolicyUrl.isNotEmpty)
+              AppValueRow(title: 'Privacy policy', onTap: () => openLink(context, privacyPolicyUrl)),
+          ],
         ),
-        FadeTransition(
-          opacity: _fadeAnim,
-          child: SizeTransition(
-            sizeFactor: _fadeAnim,
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: EdgeInsets.only(top: ResponsiveHelper.h(8)),
-              child: BouncingButton(
-                onTap: widget.onClearHistory,
-                child: _SettingsCard(
-                  children: [
-                    _SettingsRow(
-                      icon: Icons.delete_sweep_outlined,
-                      iconColor: colorScheme.error,
-                      iconBg: colorScheme.errorContainer,
-                      label: 'Clear All History',
-                      labelColor: colorScheme.error,
-                      subtitle: 'Permanently delete all workout logs',
-                      trailing: Icon(Icons.chevron_right, color: context.colors.emptyText),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        const SizedBox(height: AppSize.margin),
+        Text(
+          'Version $appVersion',
+          textAlign: TextAlign.center,
+          style: AppText.secondary.copyWith(height: 18 / 14, color: context.palette.secondary),
         ),
       ],
     );
   }
-}
 
-class _SettingsRow extends StatelessWidget {
-  const _SettingsRow({
-    required this.icon,
-    required this.label,
-    this.subtitle,
-    this.trailing,
-    this.iconColor,
-    this.iconBg,
-    this.labelColor,
-    });
-
-  final IconData icon;
-  final String label;
-  final String? subtitle;
-  final Widget? trailing;
-  final Color? iconColor;
-  final Color? iconBg;
-  final Color? labelColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: ResponsiveHelper.w(16),
-        vertical: ResponsiveHelper.h(subtitle != null ? 14 : 4),
-      ),
-      child: Row(
+  Widget _buildYou(BuildContext context, _Totals? totals) {
+    final p = context.palette;
+    final name = DisplayName.value.value?.trim() ?? '';
+    final since = totals?.since;
+    final about = totals == null
+        ? ''
+        : since == null
+            ? 'Your totals show here after your first workout'
+            : 'Training since ${DateFormat('MMMM y').format(since)}';
+    final secondary = AppText.secondary.copyWith(height: 18 / 14, color: p.secondary);
+    final number = NumberFormat('#,##0');
+    return AppCard(
+      child: Column(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: iconBg ?? colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-            ),
-            child: Icon(
-              icon,
-              color: iconColor ?? colorScheme.primary,
-              size: 20,
-            ),
-          ),
-          SizedBox(width: ResponsiveHelper.w(12)),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          BouncingButton(
+            onTap: () => showNameSheet(context),
+            semanticLabel: '${name.isEmpty ? 'Add your name' : '$name, change your name'}. $about',
+            child: Row(
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: ResponsiveHelper.sp(16),
-                    fontWeight: FontWeight.w600,
-                    color: labelColor ?? context.colors.textBlack,
+                Container(
+                  width: 52,
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
+                  child: name.isEmpty
+                      ? Icon(Icons.person_outline_rounded, size: 24, color: p.text)
+                      : Text(name.characters.first.toUpperCase(), style: AppText.section),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name.isEmpty ? 'Add your name' : name,
+                        style: AppText.section.copyWith(color: name.isEmpty ? p.purple : p.text),
+                      ),
+                      Text(about, style: secondary),
+                    ],
                   ),
                 ),
-                if (subtitle != null) ...[
-                  SizedBox(height: ResponsiveHelper.h(2)),
-                  Text(
-                    subtitle!,
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(12),
-                      color: context.colors.emptyText,
+                const SizedBox(width: 12),
+                Icon(Icons.edit_outlined, size: 20, color: p.secondary),
+              ],
+            ),
+          ),
+          if (since != null) ...[
+            const SizedBox(height: AppSize.margin),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, (value, label)) in [
+                  (totals!.workouts, totals.workouts == 1 ? 'Workout' : 'Workouts'),
+                  (totals.sets, totals.sets == 1 ? 'Set' : 'Sets'),
+                  (totals.workoutsThisWeek, 'This week'),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(width: AppSize.margin),
+                  Expanded(
+                    child: MergeSemantics(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(number.format(value), style: AppText.section),
+                          Text(label, style: secondary),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ],
             ),
-          ),
-          ?trailing,
+          ],
         ],
       ),
     );
   }
+
+  Widget _buildAppearance(BuildContext context) => Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsets.symmetric(horizontal: AppSize.margin, vertical: 8),
+        child: Row(
+          children: [
+            Text('Appearance', style: AppText.row),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 204),
+                  child: AppSegments(
+                    semanticLabel: 'Appearance',
+                    options: const {ThemeMode.system: 'Auto', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'},
+                    selected: Appearance.mode.value,
+                    onChanged: Appearance.set,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }

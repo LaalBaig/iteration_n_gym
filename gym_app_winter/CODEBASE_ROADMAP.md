@@ -40,6 +40,7 @@ An additional models layer separate from `datamodel/`.
 Centralized state management using Singletons extending `ChangeNotifier`.
 - **`workout_manager.dart`**: The core engine during a workout. Manages the active session (time elapsed, sets completed, volume), minimize/maximize logic, and commits the final session to the database via `DatabaseService`. Key methods: `startWorkout()`, `addLogsForExercise()`, `finishWorkout()`.
 - **`rest_timer_notifier.dart`**: Manages the rest countdowns between sets.
+- **`bodyweight.dart`**, **`display_name.dart`**, **`weekly_goal.dart`**, **`appearance.dart`**: user settings in `SharedPreferences`, each with a notifier to listen to.
 
 ### 6. `navigation/`
 Handles all routing logic.
@@ -73,7 +74,7 @@ Top-level UI pages, one per route. Full list:
 - **`workout_tab.dart`**: Home tab: "Workout" title, `HomeStartPanel` (week bar + Start), History row, My Routines (Create / Explore + list). The whole tab is one `CustomScrollView`.
 - **`exercises_tab_landing.dart`**: The Exercises tab: the user's exercises by last use, with search, muscle filter and swipe to delete.
 - **`stats_tab.dart`**: Stats tab — one rolling period (7 days, 4 weeks, 12 months, all time) drives its three cards. Aggregation lives in `lib/utils/stats_utils.dart`; cards take precomputed data.
-- **`profile_tab.dart`**: Profile tab — user settings and preferences.
+- **`profile_tab.dart`**: Profile tab: name and totals, weekly goal, body weight, appearance, export, clear history, credits. Its sheets are in `widgets/profile_sheets.dart`.
 - **`active_workout_screen.dart`**: The live workout session view: header with the running time, all exercise cards, and a bottom bar that follows the moment (exercises + rest, running rest, running timed set).
 - **`add_exercise_screen.dart`**: Choose one or more exercises for a workout, a routine, a past workout or the Exercises tab (`PickFor`), or a replacement. Only the Exercises tab writes rows at once; a workout gets `PendingCatalogEntry`s.
 - **`workout_summary_screen.dart`**: After saving: records, this week, what was better, totals. Rules in `utils/workout_summary.dart`.
@@ -86,7 +87,7 @@ Top-level UI pages, one per route. Full list:
 - **`explore_routines_screen.dart`**: Browse and load pre-built or saved routines.
 - **`create_routine_screen.dart`**: New or edit routine; added exercises start with the sets of the last time.
 - **`custom_exercise_screen.dart`**: Create a custom exercise, or edit one (route `extra`: the `Exercise` row; name, muscles and type; a type change warns first).
-- **`recently_deleted_screen.dart`**: Recover soft-deleted workouts or exercises.
+- **`recently_deleted_screen.dart`**: Deleted exercises: bring back (with Undo) or delete for good.
 - **`export_history_screen.dart`**: Choose scope (all / one exercise) and format (CSV / JSON), then share.
 
 ### 8. `widgets/`
@@ -126,6 +127,7 @@ Reusable UI components. Organized by concern:
 Manages visual identity.
 - **`theme/`**: `app_palette.dart` (colours, `context.palette`), `app_text.dart` (text styles, distances), `app_theme.dart` (the Material theme made from them). DM Sans is in `assets/fonts/`.
 - **`palette/color_scheme.dart`**: Defines standard hex codes and color palettes.
+- **`constants/app_info.dart`**: version shown in Profile, privacy policy address, credit of the body picture.
 - **`constants/muscles.dart`**: `muscleRegions` and `allMuscles`, the one list of muscles (picker, catalog test, row order in Stats).
 
 ### 10. `utils/`

@@ -96,6 +96,10 @@ String formatClock(int seconds) {
 String formatDay(DateTime day, DateTime now) =>
     DateFormat(now.difference(day).inDays < 300 ? 'EEE, MMM d' : 'EEE, MMM d, y').format(day);
 
+/// "Dec 28"; the year as in [formatDay].
+String formatShortDay(DateTime day, DateTime now) =>
+    DateFormat(now.difference(day).inDays < 300 ? 'MMM d' : 'MMM d, y').format(day);
+
 /// "Today", "Yesterday", "4 days ago".
 String formatDaysAgo(DateTime day, DateTime now) {
   final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(day.year, day.month, day.day)).inDays;

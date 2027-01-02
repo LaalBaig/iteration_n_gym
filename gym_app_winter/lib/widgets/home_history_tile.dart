@@ -14,6 +14,7 @@ class HomeHistoryTile extends StatelessWidget {
     required this.setsByDay,
     required this.workoutCount,
     required this.recordsThisMonth,
+    this.goals = const WeeklyGoals(),
     required this.now,
     required this.onTap,
   });
@@ -21,6 +22,7 @@ class HomeHistoryTile extends StatelessWidget {
   final Map<DateTime, int> setsByDay;
   final int workoutCount;
   final int recordsThisMonth;
+  final WeeklyGoals goals;
   final DateTime now;
   final VoidCallback onTap;
 
@@ -53,7 +55,7 @@ class HomeHistoryTile extends StatelessWidget {
       );
     }
 
-    final streak = weekStreak(setsByDay.keys, now);
+    final streak = weekStreak(setsByDay.keys, now, goals: goals);
     final thisWeek = daysTrainedIn(setsByDay.keys, now);
     final (number, label) = streak > 0
         ? (streak, 'week streak')

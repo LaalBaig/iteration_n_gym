@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 
@@ -45,4 +46,66 @@ class AppListCard extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// A row that opens something, with its present [value] at the right.
+class AppValueRow extends StatelessWidget {
+  const AppValueRow({
+    super.key,
+    required this.title,
+    required this.onTap,
+    this.value,
+    this.invites = false,
+    this.danger = false,
+    this.padding = AppSize.margin,
+  });
+
+  final String title;
+  final VoidCallback? onTap;
+  final String? value;
+
+  /// There is no value yet: [value] says what to do ("Choose").
+  final bool invites;
+
+  /// Red and without the arrow: it asks first, and goes nowhere.
+  final bool danger;
+  final double padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final name = Text(title, style: AppText.row.copyWith(color: danger ? p.red : p.text));
+    return BouncingButton(
+      onTap: onTap,
+      semanticLabel: value == null ? title : '$title: $value, change',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
+        child: Row(
+          children: [
+            if (value == null)
+              Expanded(child: name)
+            else ...[
+              name,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value!,
+                  textAlign: TextAlign.end,
+                  style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: invites ? p.purple : p.secondary),
+                ),
+              ),
+            ],
+            if (!danger) ...[
+              const SizedBox(width: 4),
+              Transform.translate(
+                offset: const Offset(4, 0),
+                child: Icon(Icons.chevron_right_rounded, size: 24, color: p.secondary),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

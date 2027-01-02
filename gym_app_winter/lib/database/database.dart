@@ -308,9 +308,10 @@ class AppDatabase extends _$AppDatabase {
     ));
   }
 
-  /// The exercises in the user's list, each with its muscles and the start of
-  /// the last workout it was in. In no order.
-  Stream<List<ListedExercise>> watchListedExercises() {
+  /// The exercises in the user's list, or with [deleted] those in "Recently
+  /// deleted", each with its muscles and the start of the last workout it was
+  /// in. In no order.
+  Stream<List<ListedExercise>> watchListedExercises({bool deleted = false}) {
     final last = workouts.startTime.max();
     final query = select(exercises).join([
       leftOuterJoin(exerciseLogs, exerciseLogs.exerciseId.equalsExp(exercises.id), useColumns: false),
@@ -319,7 +320,7 @@ class AppDatabase extends _$AppDatabase {
       leftOuterJoin(exerciseMuscleGroups, exerciseMuscleGroups.exerciseId.equalsExp(exercises.id), useColumns: false),
     ])
       ..addColumns([last])
-      ..where(exercises.isDeleted.equals(false) & exercises.isTracked.equals(true))
+      ..where(exercises.isDeleted.equals(deleted) & exercises.isTracked.equals(true))
       ..groupBy([exercises.id]);
     return query.watch().asyncMap((rows) async {
       final muscles = await _musclesByExerciseId();

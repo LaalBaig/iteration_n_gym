@@ -23,7 +23,7 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 | History, and one past workout (view, edit, delete) | **Built.** Agreed | `N18`, `N19` |
 | Routine (new, edit), and add exercises | **Built.** Agreed | `N20`, `N21` |
 | Exercises tab, and your own exercise (new, edit) | **Built.** Agreed | `N22`, `N23` |
-| Recently deleted, and Profile | Agreed | `N25`, `N26` |
+| Recently deleted, and Profile | **Built.** Agreed | `N25`, `N26` |
 | Explore routines, export, onboarding | Agreed | `N27`, `N28`, `N29` |
 
 ## Decided by the owner
@@ -110,12 +110,17 @@ The app should feel like a premium app that Apple or Spotify could have made: Ap
 - **Exercises tab, after adding:** the search and the muscle filter are cleared, so the new exercise is in view.
 - **Your own exercise, "Bring it back":** only when you make a new one. On the edit page it would throw your changes away, so there the text says where to find the deleted one.
 - **Your own exercise, delete:** closes the exercise page too. The message with Undo shows on the page below.
+- **Recently deleted, never done:** the row says "Not done yet" in place of the last date.
+- **Recently deleted, "Delete for good":** an exercise of your own keeps its name in past workouts. The same button in Add exercises adds "(Deleted)" to the name.
+- **Profile, privacy policy:** the row is hidden until the owner gives the address of the page.
+- **Profile, body weight:** an empty field with "Save" means no body weight. "0" shows "Type a weight above 0."
+- **Profile, weekly goal:** the seven circles are a little smaller on a 320-point phone, so that they fit in one row.
 
 ## Proposed, not confirmed
 
-- **New work for the streak (FT-32):** the app has no streak calculation and no weekly goal setting. Workouts already have the dates, so no new data is needed except the goals with their start dates (decision 36).
+- **New work for the streak (FT-32):** built. The streak is in `streak_utils.dart`; the goals with their start dates (decision 36) are in the app's settings (`weekly_goal.dart`), not in the database.
 - **Cards, not full width:** cards keep the 16 page margin on all screens. Full width gives 32 points more, and the set row does not need them.
-- **Weekly streak:** a week counts when the weekly goal of training days is met (default 3, decided; the user can change it). Rest days do not break it, and the current week cannot break it until it ends. The app has no streak code now (`weekStreak` was removed) and no weekly goal setting.
+- **Weekly streak:** a week counts when the weekly goal of training days is met (default 3, decided; the user can change it). Rest days do not break it, and the current week cannot break it until it ends. Built; the goal is set in Profile.
 - **Hide zeros:** no "0 records" line; no streak line before the first full week.
 - **New user:** two of the app's ready-made routines with an "Add" button, in place of an empty box.
 - **Active workout:** the bottom bar is for rest, stop and a jump to an exercise. Finish is a quiet grey button. The "coming soon" buttons (Settings, Add To Superset) are removed.

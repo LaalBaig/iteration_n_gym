@@ -1,244 +1,152 @@
 import 'package:flutter/material.dart';
-import 'package:gym_app_winter/utils/responsive_helper.dart';
-
 import 'package:go_router/go_router.dart';
-import 'package:gym_app_winter/database/database_service.dart';
 import 'package:gym_app_winter/database/database.dart';
+import 'package:gym_app_winter/database/database_service.dart';
+import 'package:gym_app_winter/state/workout_manager.dart';
+import 'package:gym_app_winter/theme/app_palette.dart';
+import 'package:gym_app_winter/theme/app_text.dart';
+import 'package:gym_app_winter/utils/exercise_choices.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
+import 'package:gym_app_winter/widgets/app_button.dart';
+import 'package:gym_app_winter/widgets/app_card.dart';
+import 'package:gym_app_winter/widgets/app_sheet.dart';
+import 'package:gym_app_winter/widgets/bottom_action_bar.dart';
+import 'package:gym_app_winter/widgets/exercise_list_parts.dart';
+import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
 
-class RecentlyDeletedScreen extends StatelessWidget {
+/// Deleted exercises, to bring back or to delete for good. Ordered by last
+/// use: when they were deleted is not saved.
+class RecentlyDeletedScreen extends StatefulWidget {
   const RecentlyDeletedScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+  State<RecentlyDeletedScreen> createState() => _RecentlyDeletedScreenState();
+}
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/');
-            }
+class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> {
+  final _deleted = DatabaseService().db.watchListedExercises(deleted: true);
+
+  void _message(String text, {VoidCallback? onUndo}) => showAppMessage(
+        context,
+        text,
+        onUndo: onUndo,
+        bottom: MinimizedWorkoutBar.isShown
+            // Above the bar. The message itself already keeps clear of the home indicator.
+            ? BottomActionBar.heightOf(context) + MinimizedWorkoutBar.height + 8 - MediaQuery.viewPaddingOf(context).bottom
+            : AppSize.margin,
+      );
+
+  Future<void> _bringBack(Exercise exercise) async {
+    final db = DatabaseService().db;
+    await db.restoreExercise(exercise.id);
+    if (!mounted) return;
+    _message('${exercise.name} is back with its history', onUndo: () => db.softDeleteExercise(exercise.id));
+  }
+
+  Future<void> _deleteForGood(Exercise exercise) async {
+    final isOwn = isCustomExerciseId(exercise.id);
+    final confirmed = await showAppSheet<bool>(
+      context,
+      title: 'Delete ${exercise.name} for good?',
+      text: isOwn
+          ? 'You cannot undo this. Your past workouts stay and keep its name.'
+          : 'You cannot undo this. Your past workouts stay, and show it as “${exercise.name} (Deleted)”. '
+              'You can still add it again from all exercises, without its history.',
+      children: (sheetContext) => [
+        AppButton(
+          label: 'Keep it',
+          kind: AppButtonKind.main,
+          expand: true,
+          height: AppSize.mainButton,
+          onTap: () => Navigator.pop(sheetContext, false),
+        ),
+        AppButton(
+          label: 'Delete for good',
+          danger: true,
+          expand: true,
+          height: AppSize.mainButton,
+          onTap: () => Navigator.pop(sheetContext, true),
+        ),
+      ],
+    );
+    if (confirmed != true || !mounted) return;
+    final db = DatabaseService().db;
+    await (isOwn ? db.untrackCustomExercise(exercise.id) : db.deleteExercisePermanently(exercise.id, exercise.name));
+    if (mounted) _message('${exercise.name} deleted for good');
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<ListedExercise>>(
+        stream: _deleted,
+        builder: (context, snapshot) => ListenableBuilder(
+          listenable: WorkoutManager(),
+          builder: (context, _) {
+            final deleted = snapshot.data;
+            final now = DateTime.now();
+            return ActionPage(
+              onBack: () => context.canPop() ? context.pop() : context.go('/'),
+              extraBottom: MinimizedWorkoutBar.isShown ? MinimizedWorkoutBar.height + 8 : 0,
+              children: [
+                Semantics(header: true, child: Text('Recently deleted', style: AppText.pageTitle)),
+                // Nothing more until the list is known, so the empty state doesn't flash by.
+                if (deleted != null && deleted.isEmpty) ...[
+                  const SizedBox(height: AppSize.margin),
+                  const EmptyCard(
+                    title: 'Nothing here',
+                    text: 'Exercises that you delete come here first, so that you can bring them back.',
+                  ),
+                ] else if (deleted != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Exercises stay here until you bring them back or delete them for good.',
+                    style: AppText.link.copyWith(fontWeight: FontWeight.w400, color: context.palette.secondary),
+                  ),
+                  const SizedBox(height: AppSize.margin),
+                  AppListCard(children: [for (final e in sortByLastUse(deleted)) _buildRow(context, e, now)]),
+                ],
+              ],
+            );
           },
         ),
-        title: Text(
-          "Recently Deleted",
-          style: TextStyle(
-            color: colorScheme.onSurface,
-            fontSize: ResponsiveHelper.sp(20),
-            fontWeight: FontWeight.w600,
+      );
+
+  Widget _buildRow(BuildContext context, ListedExercise deleted, DateTime now) {
+    final p = context.palette;
+    final (:exercise, :muscles, :last) = deleted;
+    final secondary = AppText.secondary.copyWith(height: 18 / 14, color: p.secondary);
+    return Padding(
+      key: ValueKey(exercise.id),
+      padding: const EdgeInsets.fromLTRB(AppSize.margin, 8, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(exercise.name, style: AppText.row),
+                Text(
+                  '${isCustomExerciseId(exercise.id) ? 'Yours · ' : ''}'
+                  '${muscles.isEmpty ? exercise.category : muscles.join(', ')}',
+                  style: secondary,
+                ),
+                Text(last == null ? 'Not done yet' : 'Last done ${formatShortDay(last, now)}', style: secondary),
+              ],
+            ),
           ),
-        ),
-      ),
-      body: StreamBuilder<List<Exercise>>(
-        stream: DatabaseService().db.watchRecentlyDeletedExercises(),
-        builder: (context, snapshot) {
-          final deletedList = snapshot.data ?? [];
-
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              deletedList.isEmpty) {
-            return Center(child: CircularProgressIndicator());
-          }
-
-          if (deletedList.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.delete_sweep_outlined,
-                      color: colorScheme.onSurfaceVariant,
-                      size: ResponsiveHelper.w(40),
-                    ),
-                  ),
-                  SizedBox(height: ResponsiveHelper.h(16)),
-                  Text(
-                    "Trash is Empty",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(18),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  SizedBox(height: ResponsiveHelper.h(8)),
-                  Text(
-                    "Exercises you delete will appear here",
-                    style: TextStyle(
-                      fontSize: ResponsiveHelper.sp(14),
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          return ListView.builder(
-            itemCount: deletedList.length,
-            padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(24), vertical: ResponsiveHelper.h(8)),
-            itemBuilder: (context, index) {
-              final exercise = deletedList[index];
-              return Container(
-                margin: EdgeInsets.only(bottom: 12),
-                padding: EdgeInsets.symmetric(horizontal: ResponsiveHelper.w(16), vertical: ResponsiveHelper.h(12)),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(ResponsiveHelper.w(16)),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant,
-                    width: 1.0,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(ResponsiveHelper.w(10)),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          Icons.fitness_center,
-                          color: colorScheme.primary,
-                          size: ResponsiveHelper.w(18),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: ResponsiveHelper.w(12)),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            exercise.name,
-                            style: TextStyle(
-                              fontSize: ResponsiveHelper.sp(16),
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          if (exercise.category.isNotEmpty) ...[
-                            SizedBox(height: ResponsiveHelper.h(4)),
-                            Text(
-                              exercise.category,
-                              style: TextStyle(
-                                fontSize: ResponsiveHelper.sp(12),
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.settings_backup_restore, color: Colors.green),
-                      tooltip: "Restore exercise",
-                      onPressed: () async {
-                        await DatabaseService().db.restoreExercise(exercise.id);
-                        if (context.mounted) {
-                          final messenger = ScaffoldMessenger.of(context);
-                          messenger.clearSnackBars();
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                "Restored '${exercise.name}'",
-                                style: TextStyle(color: Colors.white),
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                              backgroundColor: Colors.green[700],
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                          Future.delayed(const Duration(seconds: 2), () {
-                            messenger.hideCurrentSnackBar();
-                          });
-                        }
-                      },
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.delete_forever, color: colorScheme.error),
-                      tooltip: "Delete permanently",
-                      onPressed: () async {
-                        final confirm = await showDialog<bool>(
-                          context: context,
-                          builder: (dialogContext) {
-                            return AlertDialog(
-                              backgroundColor: colorScheme.surface,
-                              title: Text("Delete Permanently", style: TextStyle(color: colorScheme.onSurface)),
-                              content: Text(
-                                "Are you sure you want to permanently delete '${exercise.name}'? This will remove it from your exercises, but your workout history will be kept.",
-                                style: TextStyle(color: colorScheme.onSurfaceVariant),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(dialogContext, false),
-                                  child: Text("Cancel", style: TextStyle(color: colorScheme.onSurfaceVariant)),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(dialogContext, true),
-                                  child: Text(
-                                    "Delete Permanently",
-                                    style: TextStyle(color: colorScheme.error),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        );
-
-                        if (confirm == true) {
-                          if (exercise.id.startsWith('custom_')) {
-                            await DatabaseService().db.untrackCustomExercise(exercise.id);
-                          } else {
-                            await DatabaseService().db.deleteExercisePermanently(
-                                  exercise.id,
-                                  exercise.name,
-                                );
-                          }
-                          if (context.mounted) {
-                            final messenger = ScaffoldMessenger.of(context);
-                            messenger.clearSnackBars();
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  "Permanently deleted '${exercise.name}'. Workout history preserved.",
-                                  style: TextStyle(color: colorScheme.onInverseSurface),
-                                ),
-                                behavior: SnackBarBehavior.floating,
-                                backgroundColor: colorScheme.inverseSurface,
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
-                            Future.delayed(const Duration(seconds: 2), () {
-                              messenger.hideCurrentSnackBar();
-                            });
-                          }
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              );
-            },
-          );
-        },
+          const SizedBox(width: 8),
+          AppTextLink(
+            label: 'Bring back',
+            semanticLabel: 'Bring back ${exercise.name}',
+            onTap: () => _bringBack(exercise),
+          ),
+          const SizedBox(width: 8),
+          AppIconButton(
+            icon: Icons.delete_outline_rounded,
+            semanticLabel: 'Delete ${exercise.name} for good',
+            color: p.secondary,
+            onTap: () => _deleteForGood(exercise),
+          ),
+        ],
       ),
     );
   }

@@ -15,7 +15,7 @@ The code is the source of truth. If a doc disagrees with the code, trust the cod
 
 ```sh
 flutter pub get
-flutter analyze                    # baseline is 4 infos, 0 errors — don't add new ones
+flutter analyze                    # baseline is 3 infos, 0 errors — don't add new ones
 flutter test                       # test/ — one file per area; see PROJECT_STATE.md
 dart run build_runner build --delete-conflicting-outputs   # after ANY change to lib/database/database.dart
 ```
@@ -32,7 +32,7 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 - `lib/database/database.dart` — Drift schema (currently **v15**) + all queries. `database_service.dart` exposes the singleton (`DatabaseService().db`). `database.g.dart` is generated — never hand-edit.
 - `lib/navigation/app_router.dart` — every route. New screen = file in `lib/screens/` + route here.
 - Screens read the DB directly via `StreamBuilder`/`FutureBuilder`; live session data comes from `WorkoutManager`.
-- User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and the name via `DisplayName.set()`, then listen to `.kg` / `.value`. Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
+- User prefs (theme, `userBodyweightKg`, `hasCompletedOnboarding`) live in `SharedPreferences`. Write bodyweight via `Bodyweight.set()` (`lib/state/bodyweight.dart`) and the name via `DisplayName.set()`, then listen to `.kg` / `.value`. The same for the weekly goal (`WeeklyGoal.set()` → `.goals`; each goal has its start week) and the theme (`Appearance.set()` → `.mode`). Tabs stay mounted (IndexedStack), so a one-off read in `initState` goes stale.
 
 ## Conventions
 
@@ -53,8 +53,8 @@ The git root is the **parent** directory (`iteration_n_gym/`), not this folder. 
 Both listings exist; this is an update flow. IDs: iOS `com.laalbaig.fitnesstracker` (team 4HP25MYW82, iPhone only, iOS 15+); Android `com.amaan.fitness_tracker_gym_logbook`.
 
 1. Merge the release branch into `main` (`--no-ff`) and build from `main`.
-2. Bump `version:` in `pubspec.yaml` — the only place; iOS (`FLUTTER_BUILD_NAME/NUMBER`) and Android (`flutter.versionCode`) both read it. The build number must exceed **every** build ever uploaded to either store (Play counts uploads that never went live — check App bundle explorer). The version name must be higher than the last one Apple approved, or the upload is refused.
-3. `flutter analyze` (baseline 4 infos, 0 errors) and `flutter test`.
+2. Bump `version:` in `pubspec.yaml`, and the version name in `lib/constants/app_info.dart` (shown in Profile; a test compares them). iOS (`FLUTTER_BUILD_NAME/NUMBER`) and Android (`flutter.versionCode`) both read `pubspec.yaml`. The build number must exceed **every** build ever uploaded to either store (Play counts uploads that never went live — check App bundle explorer). The version name must be higher than the last one Apple approved, or the upload is refused.
+3. `flutter analyze` (baseline 3 infos, 0 errors) and `flutter test`.
 4. `flutter clean && flutter pub get` (always, if native plugins changed since the last release), then `flutter build ipa --release` and `flutter build appbundle --release`.
 5. iOS: Xcode → Window → Organizer → `build/ios/archive/Runner.xcarchive` → Distribute → App Store Connect. Then TestFlight → + Version → attach build → Submit for Review.
 6. Android: upload `build/app/outputs/bundle/release/app-release.aab` to Internal testing, then promote to Production as a staged rollout.

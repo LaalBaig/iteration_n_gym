@@ -9,13 +9,13 @@ import 'package:gym_app_winter/state/workout_manager.dart';
 import 'package:gym_app_winter/theme/app_palette.dart';
 import 'package:gym_app_winter/theme/app_text.dart';
 import 'package:gym_app_winter/utils/exercise_choices.dart';
+import 'package:gym_app_winter/utils/history_utils.dart';
 import 'package:gym_app_winter/widgets/app_button.dart';
 import 'package:gym_app_winter/widgets/app_search_field.dart';
 import 'package:gym_app_winter/widgets/app_sheet.dart';
 import 'package:gym_app_winter/widgets/bouncing_button.dart';
 import 'package:gym_app_winter/widgets/exercise_list_parts.dart';
 import 'package:gym_app_winter/widgets/minimized_workout_bar.dart';
-import 'package:intl/intl.dart';
 
 /// The user's exercises, the last used first.
 class ExercisesTab extends StatefulWidget {
@@ -226,9 +226,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
     final (:exercise, :muscles, :last) = listed;
     final about = '${isCustomExerciseId(exercise.id) ? 'Yours · ' : ''}'
         '${muscles.isEmpty ? exercise.category : muscles.join(', ')}';
-    final date = last == null
-        ? null
-        : DateFormat(now.difference(last).inDays < 300 ? 'MMM d' : 'MMM d, y').format(last);
+    final date = last == null ? null : formatShortDay(last, now);
     final secondary = AppText.secondary.copyWith(height: 18 / 14, color: p.secondary);
     return Semantics(
       key: ValueKey(exercise.id),
